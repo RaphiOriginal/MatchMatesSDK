@@ -24,10 +24,13 @@ uses it by default.
 ## Installation
 
 ```swift
-.package(url: "https://github.com/RaphiOriginal/MatchMatesSDK.git", branch: "main")
+.package(url: "https://github.com/RaphiOriginal/MatchMatesSDK.git", from: "0.1.0")
 // target:
 .product(name: "MatchMatesSDK", package: "MatchMatesSDK"),
 ```
+
+Releases follow semantic versioning. While the API contract is still marked draft the SDK stays
+at 0.x, so a minor version may contain breaking changes; see [CHANGELOG.md](CHANGELOG.md).
 
 ## Usage
 
