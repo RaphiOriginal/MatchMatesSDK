@@ -6,13 +6,19 @@ import OpenAPIRuntime
 import MatchMatesMock
 
 private let demoCode = MockMatchMatesServer.demoGroupCode
+private let secondCode = MockMatchMatesServer.secondDemoGroupCode
 private let activeID = MockMatchMatesServer.activeSpieltagID
+
+/// A saved group as the store would hold it.
+private func saved(_ code: String, name: String = "Saved") -> Group {
+    Group(code: code, name: name, sport: .padel, resultFormat: .setsGames)
+}
 
 private func makeClient(_ server: MockMatchMatesServer, version: String = "1.4.0", code: String? = nil) -> MatchMatesClient {
     server.latency = .zero
     return MatchMatesClient(
         configuration: MatchMatesConfiguration(appVersion: version, appBuild: "42"),
-        groupCodeStore: InMemoryGroupCodeStore(code: code),
+        groupStore: InMemoryGroupStore(groups: code.map { [saved($0)] } ?? []),
         identityStore: PlayerIdentityStore(suiteName: "tests-\(UUID())"),
         transport: server.transport
     )
@@ -30,8 +36,8 @@ struct GroupCodeTests {
     @Test func identityIsStoredPerGroupWithoutTheCode() throws {
         let suite = "tests-\(UUID())"
         let store = PlayerIdentityStore(suiteName: suite)
-        store.setKnownPlayerId("kp-ari", forGroupCode: "match-234")
-        #expect(store.knownPlayerId(forGroupCode: "MATCH234") == "kp-ari")
+        store.setKnownPlayerId("kp-ari", forGroupID: Group.id(forCode: "match-234"))
+        #expect(store.knownPlayerId(forGroupID: saved("MATCH234").id) == "kp-ari")
         let keys = try #require(UserDefaults(suiteName: suite)).dictionaryRepresentation().keys
         #expect(!keys.contains { $0.contains("MATCH234") })
     }
@@ -45,7 +51,8 @@ struct ClientTests {
         let group = try await client.connect(groupCode: "match-234")
         #expect(group.name == "Padel Donnerstag")
         #expect(group.canRecord)
-        #expect(client.storedGroupCode == "MATCH234")
+        #expect(client.savedGroups == [group])
+        #expect(client.activeGroup?.code == "MATCH234")
         let entry = try #require(server.requestLog.first)
         #expect(entry.userAgent == "RacketSports/1.4.0 (42)")
         #expect(entry.sentGroupCode)
@@ -57,15 +64,63 @@ struct ClientTests {
         await #expect(throws: MatchMatesError.groupNotFound(message: "Gruppe nicht gefunden.")) {
             try await client.connect(groupCode: "WRQNG234")
         }
-        #expect(client.storedGroupCode == nil)
+        #expect(client.savedGroups.isEmpty)
     }
 
-    @Test func groupNotFoundDiscardsStoredCode() async {
-        let client = makeClient(MockMatchMatesServer(), code: "ABCD2345")
+    @Test func groupNotFoundRemovesOnlyThatGroup() async throws {
+        let server = MockMatchMatesServer()
+        let client = makeClient(server)
+        let first = try await client.connect(groupCode: demoCode)
+        let second = try await client.connect(groupCode: secondCode)
+        client.setMe(Player(id: "p", name: "Ari", knownPlayerId: "kp-ari"), in: second)
+        server.deleteGroup(code: secondCode)
         await #expect(throws: MatchMatesError.groupNotFound(message: "Gruppe nicht gefunden.")) {
             try await client.activeSpieltage()
         }
-        #expect(client.storedGroupCode == nil)
+        #expect(client.savedGroups == [first])
+        #expect(client.activeGroup == first)
+        #expect(client.knownPlayerId(for: second) == nil)
+    }
+
+    @Test func multipleGroups() async throws {
+        let client = makeClient(MockMatchMatesServer())
+        let first = try await client.connect(groupCode: demoCode)
+        let second = try await client.connect(groupCode: secondCode, activate: false)
+        #expect(client.savedGroups.map(\.name) == ["Padel Donnerstag", "Padel Liga Bern"])
+        #expect(client.activeGroup == first)
+
+        // Each group sees only its own Spieltage.
+        #expect(try await client.activeSpieltage().count == 2)
+        #expect(try await client.activeSpieltage(in: second).map(\.location) == ["Padel Arena Bern"])
+        await #expect(throws: MatchMatesError.notFound(message: "Spieltag nicht gefunden.")) {
+            try await client.spieltag(id: activeID, in: second)
+        }
+
+        try client.activate(second)
+        #expect(client.activeGroup == second)
+        #expect(try await client.activeSpieltage().count == 1)
+
+        // Adding a saved group again does not duplicate it.
+        try await client.connect(groupCode: "smash-567")
+        #expect(client.savedGroups.count == 2)
+
+        client.remove(second)
+        #expect(client.savedGroups == [first])
+        #expect(client.activeGroup == first)
+        #expect(throws: MatchMatesError.unknownGroup) { try client.activate(second) }
+
+        client.removeAllGroups()
+        #expect(client.activeGroup == nil)
+        await #expect(throws: MatchMatesError.missingGroupCode) { try await client.activeSpieltage() }
+    }
+
+    @Test func whoAmIIsPerGroup() async throws {
+        let client = makeClient(MockMatchMatesServer())
+        let first = try await client.connect(groupCode: demoCode)
+        let second = try await client.connect(groupCode: secondCode)
+        client.setMe(Player(id: "p", name: "Ari", knownPlayerId: "kp-ari"), in: first)
+        #expect(client.knownPlayerId(for: first) == "kp-ari")
+        #expect(client.knownPlayerId(for: second) == nil)
     }
 
     @Test func invalidCodeShape() async {
@@ -197,7 +252,7 @@ struct ClientTests {
         server.latency = .zero
         let client = MatchMatesClient(
             configuration: MatchMatesConfiguration(serverURL: URL(string: "https://evil.example/api/v1")!, appVersion: "1.0", appBuild: "1"),
-            groupCodeStore: InMemoryGroupCodeStore(code: demoCode),
+            groupStore: InMemoryGroupStore(groups: [saved(demoCode)]),
             transport: server.transport
         )
         await #expect(throws: MatchMatesError.untrustedHost("evil.example")) { try await client.group() }
@@ -213,9 +268,10 @@ struct UploadQueueTests {
         var recorder = MatchRecorder(match: match)
         for _ in 0..<4 { recorder.pointWon(by: .team1) }
 
+        let group = try #require(client.activeGroup)
         let queue = UploadQueue(fileURL: nil)
-        await queue.enqueue(recorder.makeResultSubmission())
-        await queue.enqueue(recorder.makeDetailsSubmission())
+        await queue.enqueue(recorder.makeResultSubmission(), for: group)
+        await queue.enqueue(recorder.makeDetailsSubmission(), for: group)
 
         server.isOffline = true
         let none = await queue.flush(using: client)
@@ -236,8 +292,12 @@ struct UploadQueueTests {
         let match = Match(id: "m", court: 1,
                           team1: [Player(id: "a", name: "A"), Player(id: "b", name: "B")],
                           team2: [Player(id: "c", name: "C"), Player(id: "d", name: "D")])
-        await UploadQueue(fileURL: url).enqueue(ResultSubmission(match: match, sets: [SetScore(team1: 1, team2: 0)]))
-        #expect(await UploadQueue(fileURL: url).items.count == 1)
+        await UploadQueue(fileURL: url).enqueue(ResultSubmission(match: match, sets: [SetScore(team1: 1, team2: 0)]), for: saved(demoCode))
+        let restored = await UploadQueue(fileURL: url).items
+        #expect(restored.count == 1)
+        #expect(restored.first?.groupID == saved(demoCode).id)
+        let file = try String(contentsOf: url, encoding: .utf8)
+        #expect(!file.contains(demoCode), "the queue file holds the hashed id, never the code")
     }
 
     @Test func conflictIsReportedAndDropped() async throws {
@@ -246,11 +306,39 @@ struct UploadQueueTests {
         let match = try await client.spieltag(id: activeID).rounds[0].matches[0]
         server.simulateWebResult(matchID: match.id)
         let queue = UploadQueue(fileURL: nil)
-        await queue.enqueue(ResultSubmission(match: match, sets: [SetScore(team1: 6, team2: 1)]))
+        await queue.enqueue(ResultSubmission(match: match, sets: [SetScore(team1: 6, team2: 1)]), for: try #require(client.activeGroup))
         let outcomes = await queue.flush(using: client)
-        guard case .conflict(_, let current) = outcomes.first else { Issue.record("expected conflict"); return }
+        guard case .conflict(_, let current, let groupID) = outcomes.first, groupID == client.activeGroup?.id else { Issue.record("expected conflict"); return }
         #expect(current?.sets == [SetScore(team1: 6, team2: 2)])
         #expect(current?.base == "6:2")
+        #expect(await queue.items.isEmpty)
+    }
+
+    @Test func uploadsGoToTheirOwnGroup() async throws {
+        let server = MockMatchMatesServer()
+        let client = makeClient(server)
+        let bern = try await client.connect(groupCode: secondCode)
+        let spieltag = try #require(try await client.activeSpieltage().first)
+        let match = try await client.spieltag(id: spieltag.id).rounds[0].matches[0]
+        let queue = UploadQueue(fileURL: nil)
+        await queue.enqueue(ResultSubmission(match: match, sets: [SetScore(team1: 6, team2: 4)]), for: bern)
+
+        // The user switches to the other group before the network returns.
+        try await client.connect(groupCode: demoCode)
+        let outcomes = await queue.flush(using: client)
+        guard case .resultUploaded = outcomes.first else { Issue.record("expected upload, got \(outcomes)"); return }
+        #expect(try await client.spieltag(id: spieltag.id, in: bern).match(id: match.id)?.base == "6:4")
+    }
+
+    @Test func uploadsOfARemovedGroupFail() async throws {
+        let client = makeClient(MockMatchMatesServer())
+        let group = try await client.connect(groupCode: demoCode)
+        let match = try await client.spieltag(id: activeID).rounds[0].matches[0]
+        let queue = UploadQueue(fileURL: nil)
+        await queue.enqueue(ResultSubmission(match: match, sets: [SetScore(team1: 6, team2: 4)]), for: group)
+        client.remove(group)
+        let outcomes = await queue.flush(using: client)
+        guard case .failed(_, .unknownGroup) = outcomes.first else { Issue.record("expected unknownGroup, got \(outcomes)"); return }
         #expect(await queue.items.isEmpty)
     }
 }
@@ -266,7 +354,7 @@ private struct FixtureTransport: ClientTransport {
 private func fixtureClient(_ json: String) -> MatchMatesClient {
     MatchMatesClient(
         configuration: MatchMatesConfiguration(appVersion: "1.0", appBuild: "1"),
-        groupCodeStore: InMemoryGroupCodeStore(code: "ABCD2345"),
+        groupStore: InMemoryGroupStore(groups: [saved("ABCD2345")]),
         transport: FixtureTransport(json: json)
     )
 }

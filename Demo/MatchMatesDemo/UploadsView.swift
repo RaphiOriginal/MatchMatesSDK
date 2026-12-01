@@ -17,7 +17,7 @@ struct UploadsView: View {
                             Text(notice.title).font(.headline)
                             Text(notice.message).font(.subheadline)
                             HStack {
-                                if case .conflict(_, .some) = notice.kind {
+                                if case .conflict(_, .some, _) = notice.kind {
                                     Button("Keep mine") { Task { await model.keepMine(notice) } }
                                         .buttonStyle(.borderedProminent)
                                     Button("Keep stored") { model.dismiss(notice) }
@@ -35,7 +35,9 @@ struct UploadsView: View {
             Section {
                 ForEach(model.pendingUploads) { item in
                     VStack(alignment: .leading) {
-                        Text("\(item.kind) · \(item.matchId)").font(.subheadline.monospaced())
+                        Text("\(item.kind) · \(model.groups.first { $0.id == item.groupID }?.name ?? "Removed group")")
+                            .font(.subheadline)
+                        Text(item.matchId).font(.caption.monospaced()).foregroundStyle(.secondary)
                         Text("\(item.attempts) attempts\(item.lastError.map { " · \($0)" } ?? "")")
                             .font(.caption).foregroundStyle(.secondary)
                     }

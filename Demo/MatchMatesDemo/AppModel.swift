@@ -18,7 +18,10 @@ final class AppModel {
     let mockServer = MockMatchMatesServer()
     let queue = UploadQueue()
 
+    /// The active group.
     var group: Group?
+    /// Every group saved on this device.
+    var groups: [Group] = []
     var compatibility: Compatibility?
     var pendingUploads: [PendingUpload] = []
     /// Outcomes needing the user's attention (409, 423, failures).
@@ -38,7 +41,7 @@ final class AppModel {
         case .mock:
             return MatchMatesClient(
                 configuration: configuration,
-                groupCodeStore: KeychainGroupCodeStore(account: "group-code-mock"),
+                groupStore: KeychainGroupStore(service: "ch.matchmates.sdk.groups.mock"),
                 transport: mock.transport
             )
         case .production:
@@ -51,7 +54,7 @@ final class AppModel {
         UserDefaults.standard.set(backend.rawValue, forKey: "backend")
         self.backend = backend
         client = Self.makeClient(backend, mock: mockServer)
-        group = nil
+        syncGroups()
         Task {
             await queue.stopAutoFlush()
             await start()
@@ -67,8 +70,9 @@ final class AppModel {
         } catch {
             lastMessage = error.localizedDescription
         }
-        if client.storedGroupCode != nil {
-            do { group = try await client.group() } catch { report(error); lastMessage = error.localizedDescription }
+        syncGroups()
+        if group != nil {
+            do { _ = try await client.group(); syncGroups() } catch { report(error); lastMessage = error.localizedDescription }
         }
         await queue.startAutoFlush(using: client) { [weak self] outcomes in
             await self?.handle(outcomes)
@@ -78,17 +82,38 @@ final class AppModel {
     func connect(code: String) async throws {
         isBusy = true
         defer { isBusy = false }
-        group = try await client.connect(groupCode: code)
+        try await client.connect(groupCode: code)
+        syncGroups()
     }
 
-    func disconnect() {
-        client.disconnect()
-        group = nil
+    func activate(_ group: Group) {
+        do { try client.activate(group) } catch { lastMessage = error.localizedDescription }
+        syncGroups()
     }
 
-    /// A wrong or deleted group code: the SDK has dropped it, so return to the connect screen.
+    /// Removes the group and drops its queued uploads.
+    func remove(_ group: Group) async {
+        await queue.removeAll(in: group)
+        client.remove(group)
+        syncGroups()
+        await refreshQueue()
+    }
+
+    func pendingCount(in group: Group) -> Int {
+        pendingUploads.filter { $0.groupID == group.id }.count
+    }
+
+    /// A wrong or deleted group code: the SDK has removed that group.
     func report(_ error: any Error) {
-        if case MatchMatesError.groupNotFound = error { group = nil }
+        if case MatchMatesError.groupNotFound = error {
+            lastMessage = "A group was deleted on MatchMates and removed from this device."
+            syncGroups()
+        }
+    }
+
+    private func syncGroups() {
+        groups = client.savedGroups
+        group = client.activeGroup
     }
 
     // MARK: Who am I
@@ -105,8 +130,9 @@ final class AppModel {
     // MARK: Uploads
 
     func submit(_ recorder: MatchRecorder) async {
-        await queue.enqueue(recorder.makeResultSubmission())
-        await queue.enqueue(recorder.makeDetailsSubmission())
+        guard let group else { return }
+        await queue.enqueue(recorder.makeResultSubmission(), for: group)
+        await queue.enqueue(recorder.makeDetailsSubmission(), for: group)
         await flush()
     }
 
@@ -123,8 +149,8 @@ final class AppModel {
     }
 
     func keepMine(_ notice: UploadNotice) async {
-        guard case .conflict(let submission, let current?) = notice.kind else { return }
-        await queue.enqueue(submission.rebased(on: current))
+        guard case .conflict(let submission, let current?, let groupID) = notice.kind else { return }
+        await queue.enqueue(submission.rebased(on: current), groupID: groupID)
         attention.removeAll { $0.id == notice.id }
         await flush()
     }
@@ -140,14 +166,18 @@ final class AppModel {
                 lastMessage = "Result uploaded: \(receipt.match.sets.formatted)\(receipt.replayed ? " (already stored)" : "")"
             case .detailsUploaded(_, let receipt):
                 lastMessage = receipt.evaluated ? "Point protocol uploaded." : "Point protocol stored; MatchMates does not evaluate this format yet."
-            case .conflict(let submission, let current):
-                attention.append(UploadNotice(kind: .conflict(submission, current)))
+            case .conflict(let submission, let current, let groupID):
+                attention.append(UploadNotice(kind: .conflict(submission, current, groupID)))
             case .lineupChanged(let submission, let current):
                 attention.append(UploadNotice(kind: .lineupChanged(submission, current)))
             case .locked(let submission, let reason):
                 attention.append(UploadNotice(kind: .locked(submission, reason)))
             case .failed(let item, let error):
                 report(error)
+                if case .unknownGroup = error {
+                    attention.append(UploadNotice(kind: .failed(item, "The group of this upload was removed from this device.")))
+                    continue
+                }
                 attention.append(UploadNotice(kind: .failed(item, error.localizedDescription)))
             }
         }
@@ -157,7 +187,7 @@ final class AppModel {
 
 struct UploadNotice: Identifiable {
     enum Kind {
-        case conflict(ResultSubmission, Match?)
+        case conflict(ResultSubmission, Match?, Group.ID?)
         case lineupChanged(ResultSubmission, Match?)
         case locked(ResultSubmission, LockReason)
         case failed(PendingUpload, String)
@@ -178,7 +208,7 @@ struct UploadNotice: Identifiable {
 
     var message: String {
         switch kind {
-        case .conflict(let mine, let current):
+        case .conflict(let mine, let current, _):
             "Yours: \(mine.uploadedSets.formatted). Stored: \((current?.sets ?? []).formatted)."
         case .lineupChanged:
             "The lineup of this match changed. Please enter the result on matchmates.ch."
