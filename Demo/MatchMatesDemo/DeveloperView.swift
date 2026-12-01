@@ -44,6 +44,11 @@ struct DeveloperView: View {
                         }
                     }
                     Button("Rate-limit next request (429)") { server.rateLimitNext() }
+                    if let group = model.group {
+                        Button("Delete \(group.name) on the web (→ 404 group_not_found)", role: .destructive) {
+                            server.deleteGroup(code: group.code)
+                        }
+                    }
                 } header: {
                     Text("Mock server")
                 }

@@ -3,14 +3,16 @@ import Foundation
 /// Errors thrown by `MatchMatesClient`. Decisions follow the machine-readable
 /// `code` of the v1 error body; unknown codes fall back to the HTTP status.
 public enum MatchMatesError: Error, Sendable, Equatable {
-    /// No group code stored yet.
+    /// No group saved yet (or none active).
     case missingGroupCode
+    /// The group is not saved on this device (it was removed).
+    case unknownGroup
     /// The code is not 8 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ`.
     case invalidGroupCode
     /// The server host is not trusted to receive the group code.
     case untrustedHost(String)
     /// 404 `group_not_found` – the code is wrong or the group was deleted.
-    /// The client has already removed the stored code.
+    /// The client has already removed the saved group.
     case groupNotFound(message: String)
     /// 404 `not_found` – the Spieltag or match no longer exists in this group.
     case notFound(message: String)
@@ -50,6 +52,7 @@ extension MatchMatesError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .missingGroupCode: "No group code has been entered."
+        case .unknownGroup: "This group is no longer saved on this device."
         case .invalidGroupCode: "A group code has 8 characters (letters and digits, without 0, O, 1, I, L)."
         case .untrustedHost(let host): "Refusing to send the group code to \(host)."
         case .groupNotFound(let message): message.isEmpty ? "Unknown group code." : message

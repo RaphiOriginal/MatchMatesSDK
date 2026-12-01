@@ -5,6 +5,7 @@ struct SpieltageListView: View {
     @Environment(AppModel.self) private var model
     @State private var spieltage: [Spieltag] = []
     @State private var error: String?
+    @State private var showsGroups = false
 
     var body: some View {
         List {
@@ -37,12 +38,11 @@ struct SpieltageListView: View {
         .navigationTitle(model.group?.name ?? "Spieltage")
         .navigationDestination(for: Spieltag.self) { SpieltagView(summary: $0) }
         .toolbar {
-            Menu {
-                Button("Leave group", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { model.disconnect() }
-            } label: { Image(systemName: "person.3") }
+            Button("Groups", systemImage: "person.3") { showsGroups = true }
         }
+        .sheet(isPresented: $showsGroups) { GroupsView() }
         .refreshable { await load() }
-        .task { await load() }
+        .task(id: model.group?.id) { spieltage = []; await load() }
     }
 
     private func load() async {

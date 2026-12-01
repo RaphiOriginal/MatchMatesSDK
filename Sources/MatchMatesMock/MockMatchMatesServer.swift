@@ -10,7 +10,11 @@ internal import MatchMatesAPI
 /// (409 `lineup_changed`), locked results (423), outdated apps (426),
 /// rate limits (429) and being offline.
 public final class MockMatchMatesServer: @unchecked Sendable {
+    /// "Padel Donnerstag": a regular Spieltag and a tournament.
     public static let demoGroupCode = "MATCH234"
+    /// "Padel Liga Bern": a second group with one Spieltag, to try switching groups.
+    public static let secondDemoGroupCode = "SMASH567"
+    public static let demoGroupCodes = [demoGroupCode, secondDemoGroupCode]
     /// The regular Spieltag (4 rounds, 2 courts, one player sitting out).
     public static let activeSpieltagID = MockData.activeSpieltagID
     /// A tournament (2 preliminary rounds scored by points, 1 final round).
@@ -27,13 +31,22 @@ public final class MockMatchMatesServer: @unchecked Sendable {
     }
 
     fileprivate struct State {
-        var groupCode = MockMatchMatesServer.demoGroupCode
-        var group = Components.Schemas.Group(code: MockMatchMatesServer.demoGroupCode, name: "Padel Donnerstag", sport: "padel", resultFormat: "sets_games")
+        /// code → group
+        var groups: [String: Components.Schemas.Group] = [
+            MockMatchMatesServer.demoGroupCode: .init(code: MockMatchMatesServer.demoGroupCode, name: "Padel Donnerstag", sport: "padel", resultFormat: "sets_games"),
+            MockMatchMatesServer.secondDemoGroupCode: .init(code: MockMatchMatesServer.secondDemoGroupCode, name: "Padel Liga Bern", sport: "padel", resultFormat: "sets_games"),
+        ]
         var meta = Components.Schemas.Meta(
             apiVersion: ._1, minClient: .init(racketsports: "1.0.0"),
             features: ["result", "details"], detailFormatVersions: [1]
         )
-        var spieltage: [Components.Schemas.SpieltagDetail] = MockData.spieltage()
+        var spieltage: [Components.Schemas.SpieltagDetail] = MockData.spieltage() + MockData.secondGroupSpieltage()
+        /// Spieltag id → code of the group it belongs to.
+        var owner: [String: String] = Dictionary(
+            MockData.spieltage().map { ($0.spieltag.id, MockMatchMatesServer.demoGroupCode) }
+                + MockData.secondGroupSpieltage().map { ($0.spieltag.id, MockMatchMatesServer.secondDemoGroupCode) },
+            uniquingKeysWith: { a, _ in a }
+        )
         /// upload_id → stored match, for idempotent replays.
         var resultUploads: [String: Components.Schemas.Match] = [:]
         var details: [String: Components.Schemas.DetailsRequest] = [:]
@@ -147,7 +160,7 @@ public final class MockMatchMatesServer: @unchecked Sendable {
                         let teams = [match.team1, match.team2].map { $0.map { names[$0] ?? "?" }.joined(separator: "/") }
                         return MatchRef(
                             id: match.id,
-                            label: "\(detail.spieltag.location ?? detail.spieltag.date) R\(round.number) C\(match.court): \(teams.joined(separator: " vs "))"
+                            label: "\(state.groups[state.owner[detail.spieltag.id] ?? ""]?.name ?? "?") · \(detail.spieltag.location ?? detail.spieltag.date) R\(round.number) C\(match.court): \(teams.joined(separator: " vs "))"
                         )
                     }
                 }
@@ -163,6 +176,11 @@ public final class MockMatchMatesServer: @unchecked Sendable {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             return (try? encoder.encode(upload)).flatMap { String(data: $0, encoding: .utf8) }
         }
+    }
+
+    /// The group is deleted on the web: its code now answers 404 `group_not_found`.
+    public func deleteGroup(code: String) {
+        lock.withLock { _ = state.groups.removeValue(forKey: MatchMatesClient.normalize(groupCode: code)) }
     }
 
     public func reset() {
@@ -206,8 +224,8 @@ public final class MockMatchMatesServer: @unchecked Sendable {
         }
         if operationID == "getMeta" { return ok(state.meta) }
 
-        let sentCode = request.headerFields[Self.groupCodeField].map(MatchMatesClient.normalize(groupCode:))
-        guard sentCode == state.groupCode else {
+        guard let code = request.headerFields[Self.groupCodeField].map(MatchMatesClient.normalize(groupCode:)),
+              let group = state.groups[code] else {
             return error(404, "group_not_found", "Gruppe nicht gefunden.")
         }
         if let ua = request.headerFields[.userAgent], let version = Self.version(fromUserAgent: ua),
@@ -220,26 +238,29 @@ public final class MockMatchMatesServer: @unchecked Sendable {
 
         switch operationID {
         case "getGroup":
-            return ok(state.group)
+            return ok(group)
         case "listSpieltage":
             let status = query["status"] ?? ""
-            let list = state.spieltage.map(\.spieltag).filter { $0.status == status }.sorted { $0.date > $1.date }
+            let list = state.spieltage.map(\.spieltag)
+                .filter { $0.status == status && state.owner[$0.id] == code }
+                .sorted { $0.date > $1.date }
             return ok(Components.Schemas.SpieltagList(spieltage: list))
         case "getSpieltag":
-            guard let id = segments.last, let detail = state.spieltage.first(where: { $0.spieltag.id == id }) else {
+            guard let id = segments.last, state.owner[id] == code,
+                  let detail = state.spieltage.first(where: { $0.spieltag.id == id }) else {
                 return error(404, "not_found", "Spieltag nicht gefunden.")
             }
             return ok(detail)
         case "putResult":
-            return putResult(matchID: segments[segments.count - 2], data: data)
+            return putResult(matchID: segments[segments.count - 2], code: code, data: data)
         case "putDetails":
-            return putDetails(matchID: segments[segments.count - 2], data: data)
+            return putDetails(matchID: segments[segments.count - 2], code: code, data: data)
         default:
             return error(405, "method_not_allowed", "Unbekannter Endpunkt.")
         }
     }
 
-    private func putResult(matchID: String, data: Data?) -> Reply {
+    private func putResult(matchID: String, code: String, data: Data?) -> Reply {
         guard let data else { return error(422, "invalid_request", "Body fehlt.") }
         if data.count > 256 * 1024 { return error(413, "payload_too_large", "Höchstens 256 KB.") }
         guard let upload = try? JSONDecoder().decode(Components.Schemas.ResultRequest.self, from: data) else {
@@ -248,7 +269,7 @@ public final class MockMatchMatesServer: @unchecked Sendable {
         if let previous = state.resultUploads[upload.uploadId] {
             return ok(Components.Schemas.ResultResponse(match: previous, replayed: true))
         }
-        guard let (si, ri, mi) = locate(matchID) else { return error(404, "not_found", "Partie nicht gefunden.") }
+        guard let (si, ri, mi) = locate(matchID, code: code) else { return error(404, "not_found", "Partie nicht gefunden.") }
         let spieltag = state.spieltage[si]
         let round = spieltag.rounds[ri]
         let match = round.matches[mi]
@@ -277,13 +298,13 @@ public final class MockMatchMatesServer: @unchecked Sendable {
         return ok(Components.Schemas.ResultResponse(match: updated, replayed: false))
     }
 
-    private func putDetails(matchID: String, data: Data?) -> Reply {
+    private func putDetails(matchID: String, code: String, data: Data?) -> Reply {
         guard let data else { return error(422, "invalid_request", "Body fehlt.") }
         if data.count > 256 * 1024 { return error(413, "payload_too_large", "Höchstens 256 KB.") }
         guard let upload = try? JSONDecoder().decode(Components.Schemas.DetailsRequest.self, from: data) else {
             return error(422, "invalid_request", "Ungültiges Protokoll.")
         }
-        guard let (si, ri, mi) = locate(matchID) else { return error(404, "not_found", "Partie nicht gefunden.") }
+        guard let (si, ri, mi) = locate(matchID, code: code) else { return error(404, "not_found", "Partie nicht gefunden.") }
         let evaluated = state.meta.detailFormatVersions.contains(upload.formatVersion)
         if state.detailUploadIDs.contains(upload.uploadId) {
             return ok(Components.Schemas.DetailsResponse(stored: true, evaluated: evaluated, replayed: true))
@@ -319,8 +340,9 @@ public final class MockMatchMatesServer: @unchecked Sendable {
         return won1 != won2
     }
 
-    private func locate(_ matchID: String) -> (Int, Int, Int)? {
-        for (si, s) in state.spieltage.enumerated() {
+    /// With `code`, only matches of that group are found.
+    private func locate(_ matchID: String, code: String? = nil) -> (Int, Int, Int)? {
+        for (si, s) in state.spieltage.enumerated() where code == nil || state.owner[s.spieltag.id] == code {
             for (ri, r) in s.rounds.enumerated() {
                 if let mi = r.matches.firstIndex(where: { $0.id == matchID }) { return (si, ri, mi) }
             }

@@ -9,12 +9,14 @@ internal import MatchMatesAPI
 /// ```swift
 /// let client = MatchMatesClient(configuration: .fromMainBundle())
 /// let group = try await client.connect(groupCode: "AB12CD34")
-/// let spieltage = try await client.activeSpieltage()
+/// let spieltage = try await client.activeSpieltage()        // active group
+/// client.savedGroups                                          // every saved group
+/// try client.activate(otherGroup)                             // switch
 /// let schedule = try await client.spieltag(id: spieltage[0].id)
 /// ```
 public final class MatchMatesClient: Sendable {
     public let configuration: MatchMatesConfiguration
-    public let groupCodeStore: any GroupCodeStore
+    public let groupStore: any GroupStore
     public let identityStore: PlayerIdentityStore
     private let transport: any ClientTransport
 
@@ -22,12 +24,12 @@ public final class MatchMatesClient: Sendable {
     ///   - transport: defaults to `URLSession`; pass `MockMatchMatesServer().transport` for offline development.
     public init(
         configuration: MatchMatesConfiguration,
-        groupCodeStore: any GroupCodeStore = KeychainGroupCodeStore(),
+        groupStore: any GroupStore = KeychainGroupStore(),
         identityStore: PlayerIdentityStore = PlayerIdentityStore(),
         transport: (any ClientTransport)? = nil
     ) {
         self.configuration = configuration
-        self.groupCodeStore = groupCodeStore
+        self.groupStore = groupStore
         self.identityStore = identityStore
         self.transport = transport ?? URLSessionTransport()
     }
@@ -36,9 +38,6 @@ public final class MatchMatesClient: Sendable {
 
     /// Characters a group code may contain (no 0, O, 1, I, L).
     public static let groupCodeAlphabet = Set("23456789ABCDEFGHJKMNPQRSTUVWXYZ")
-
-    /// The stored group code, if any.
-    public var storedGroupCode: String? { try? groupCodeStore.load() }
 
     /// Normalises user input as the contract requires: removes everything but
     /// letters and digits and uppercases the rest.
@@ -51,21 +50,63 @@ public final class MatchMatesClient: Sendable {
         return code.count == 8 && code.allSatisfy(groupCodeAlphabet.contains)
     }
 
-    /// Validates the code against the server (`GET /group`) and stores it in the
-    /// Keychain on success. Call once per entered code, never in a loop: wrong
-    /// codes count against a limit of 20 per 10 minutes and IP address.
+    // MARK: Groups
+
+    /// The groups saved on this device, in the order they were added.
+    public var savedGroups: [Group] { (try? groupStore.groups()) ?? [] }
+
+    /// The group requests use when no group is passed. Falls back to the first
+    /// saved group; `nil` when none is saved.
+    public var activeGroup: Group? {
+        let groups = savedGroups
+        let id = try? groupStore.activeGroupID()
+        return groups.first { $0.id == id } ?? groups.first
+    }
+
+    public func savedGroup(id: Group.ID) -> Group? {
+        savedGroups.first { $0.id == id }
+    }
+
+    /// Validates the code against the server (`GET /group`) and saves the group
+    /// in the Keychain on success. Adding a group that is already saved updates
+    /// it. Call once per entered code, never in a loop: wrong codes count
+    /// against a limit of 20 per 10 minutes and IP address.
+    /// - Parameter activate: make the group the active one (default).
     @discardableResult
-    public func connect(groupCode: String) async throws(MatchMatesError) -> Group {
+    public func connect(groupCode: String, activate: Bool = true) async throws(MatchMatesError) -> Group {
         let code = Self.normalize(groupCode: groupCode)
         guard Self.isValid(groupCode: code) else { throw .invalidGroupCode }
         let group = try await fetchGroup(code: code)
-        do { try groupCodeStore.save(code) } catch { throw .client(description: "Could not store the group code: \(error)") }
+        do {
+            try groupStore.save(group)
+            if activate { try groupStore.setActiveGroupID(group.id) }
+        } catch {
+            throw .client(description: "Could not store the group: \(error)")
+        }
         return group
     }
 
-    /// Removes the stored code.
-    public func disconnect() {
-        try? groupCodeStore.delete()
+    /// Makes a saved group the active one.
+    public func activate(_ group: Group) throws(MatchMatesError) {
+        guard savedGroup(id: group.id) != nil else { throw .unknownGroup }
+        do { try groupStore.setActiveGroupID(group.id) } catch {
+            throw .client(description: "Could not store the active group: \(error)")
+        }
+    }
+
+    /// Removes a saved group and its "who am I". If it was active, the first
+    /// remaining group becomes active. Queued uploads for it fail with `.unknownGroup`.
+    public func remove(_ group: Group) {
+        let wasActive = activeGroup?.id == group.id
+        try? groupStore.delete(groupID: group.id)
+        identityStore.setKnownPlayerId(nil, forGroupID: group.id)
+        if wasActive { try? groupStore.setActiveGroupID(savedGroups.first?.id) }
+    }
+
+    /// Removes every saved group.
+    public func removeAllGroups() {
+        savedGroups.forEach(remove)
+        try? groupStore.setActiveGroupID(nil)
     }
 
     // MARK: Meta
@@ -91,14 +132,18 @@ public final class MatchMatesClient: Sendable {
 
     // MARK: Reads
 
-    /// The group of the stored code.
-    public func group() async throws(MatchMatesError) -> Group {
-        try await authorized { code throws(MatchMatesError) in try await fetchGroup(code: code) }
+    /// Reloads a group (default: the active one) and updates the saved copy.
+    public func group(_ group: Group? = nil) async throws(MatchMatesError) -> Group {
+        try await authorized(group) { code throws(MatchMatesError) in
+            let fresh = try await fetchGroup(code: code)
+            if savedGroup(id: fresh.id) != nil { try? groupStore.save(fresh) }
+            return fresh
+        }
     }
 
     /// Running Spieltage, newest first. Spieltage being set up or completed are not listed.
-    public func activeSpieltage() async throws(MatchMatesError) -> [Spieltag] {
-        try await authorized { code throws(MatchMatesError) in
+    public func activeSpieltage(in group: Group? = nil) async throws(MatchMatesError) -> [Spieltag] {
+        try await authorized(group) { code throws(MatchMatesError) in
             let output = try await call { try await api(code: code).listSpieltage(query: .init(status: .active)) }
             switch output {
             case .ok(let ok): return try decode { try ok.body.json }.spieltage.map(Spieltag.init)
@@ -111,8 +156,8 @@ public final class MatchMatesClient: Sendable {
     }
 
     /// The schedule: players, rounds and matches with sets and `base`.
-    public func spieltag(id: Spieltag.ID) async throws(MatchMatesError) -> SpieltagDetail {
-        try await authorized { code throws(MatchMatesError) in
+    public func spieltag(id: Spieltag.ID, in group: Group? = nil) async throws(MatchMatesError) -> SpieltagDetail {
+        try await authorized(group) { code throws(MatchMatesError) in
             let output = try await call { try await api(code: code).getSpieltag(path: .init(id: id)) }
             switch output {
             case .ok(let ok): return SpieltagDetail(try decode { try ok.body.json })
@@ -128,10 +173,10 @@ public final class MatchMatesClient: Sendable {
 
     /// Uploads a result. Throws `.conflict` / `.lineupChanged` (409), `.locked` (423), …
     @discardableResult
-    public func upload(_ result: ResultSubmission) async throws(MatchMatesError) -> ResultReceipt {
+    public func upload(_ result: ResultSubmission, to group: Group? = nil) async throws(MatchMatesError) -> ResultReceipt {
         try result.validate()
         let roster = result.roster
-        return try await authorized { code throws(MatchMatesError) in
+        return try await authorized(group) { code throws(MatchMatesError) in
             let output = try await call {
                 try await api(code: code).putResult(path: .init(id: result.matchId), body: .json(result.schema))
             }
@@ -154,13 +199,13 @@ public final class MatchMatesClient: Sendable {
     /// Uploads the point protocol. Accepted even when the result is locked; a new
     /// upload for the same match replaces the old one.
     @discardableResult
-    public func upload(_ details: DetailsSubmission) async throws(MatchMatesError) -> DetailsReceipt {
+    public func upload(_ details: DetailsSubmission, to group: Group? = nil) async throws(MatchMatesError) -> DetailsReceipt {
         try details.validate()
         let body: Components.Schemas.DetailsRequest
         do { body = try details.schema(sourceVersion: configuration.sourceVersion) } catch {
             throw .client(description: "Could not encode the protocol: \(error)")
         }
-        return try await authorized { code throws(MatchMatesError) in
+        return try await authorized(group) { code throws(MatchMatesError) in
             let output = try await call {
                 try await api(code: code).putDetails(path: .init(id: details.matchId), body: .json(body))
             }
@@ -181,11 +226,11 @@ public final class MatchMatesClient: Sendable {
     // MARK: Who am I
 
     public func knownPlayerId(for group: Group) -> String? {
-        identityStore.knownPlayerId(forGroupCode: group.code)
+        identityStore.knownPlayerId(forGroupID: group.id)
     }
 
     public func setMe(_ player: Player?, in group: Group) {
-        identityStore.setKnownPlayerId(player?.knownPlayerId, forGroupCode: group.code)
+        identityStore.setKnownPlayerId(player?.knownPlayerId, forGroupID: group.id)
     }
 
     // MARK: Internals
@@ -201,21 +246,18 @@ public final class MatchMatesClient: Sendable {
         }
     }
 
-    /// Runs a request with the stored code. On 404 `group_not_found` the stored
-    /// code is discarded, as the contract requires.
-    private func authorized<T>(_ body: (String) async throws(MatchMatesError) -> T) async throws(MatchMatesError) -> T {
-        let code = try requireCode()
+    /// Runs a request with the code of `group` (default: the active group). On
+    /// 404 `group_not_found` the saved group is removed, as the contract requires.
+    private func authorized<T>(
+        _ group: Group?, _ body: (String) async throws(MatchMatesError) -> T
+    ) async throws(MatchMatesError) -> T {
+        guard let target = group ?? activeGroup, !target.code.isEmpty else { throw .missingGroupCode }
         do {
-            return try await body(code)
+            return try await body(target.code)
         } catch .groupNotFound(let message) {
-            if storedGroupCode == code { disconnect() }
+            if savedGroup(id: target.id) != nil { remove(target) }
             throw .groupNotFound(message: message)
         }
-    }
-
-    private func requireCode() throws(MatchMatesError) -> String {
-        guard let code = storedGroupCode, !code.isEmpty else { throw .missingGroupCode }
-        return code
     }
 
     private func api(code: String?) -> Client {

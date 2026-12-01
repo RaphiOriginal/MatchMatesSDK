@@ -30,6 +30,7 @@ enum MockData {
     static let activeSpieltagID = uuid(2, 1)
     static let tournamentSpieltagID = uuid(2, 2)
     static let completedSpieltagID = uuid(2, 3)
+    static let secondGroupSpieltagID = uuid(2, 4)
 
     static func spieltage() -> [S.SpieltagDetail] {
         let today = isoDay(.now)
@@ -42,6 +43,12 @@ enum MockData {
             detail(number: 3, date: lastWeek, startTime: "19:00", location: "Padelhalle Zürich",
                    status: "completed", rounds: [(1, "wins"), (1, "wins")], withResults: true),
         ]
+    }
+
+    /// The schedule of the second demo group.
+    static func secondGroupSpieltage() -> [S.SpieltagDetail] {
+        [detail(number: 4, date: isoDay(.now), startTime: "18:30", location: "Padel Arena Bern",
+                status: "active", rounds: [(1, "wins"), (1, "wins"), (1, "wins")])]
     }
 
     private static func detail(

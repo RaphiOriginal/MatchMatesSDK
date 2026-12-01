@@ -9,6 +9,9 @@ public struct PendingUpload: Hashable, Sendable, Codable, Identifiable {
     }
 
     public var payload: Payload
+    /// The group the upload belongs to (its hashed id, never the code).
+    /// `nil` for uploads queued before multi-group support: they go to the active group.
+    public var groupID: Group.ID?
     public var attempts: Int = 0
     public var lastError: String?
 
@@ -38,15 +41,15 @@ public struct PendingUpload: Hashable, Sendable, Codable, Identifiable {
 public enum UploadOutcome: Sendable {
     case resultUploaded(ResultSubmission, ResultReceipt)
     case detailsUploaded(DetailsSubmission, DetailsReceipt)
-    /// 409 `conflict`: the web has another result. Let the user choose; re-enqueue
-    /// `submission.rebased(on: current)` to keep the recorded result.
-    case conflict(ResultSubmission, current: Match?)
+    /// 409 `conflict`: the web has another result. Let the user choose; to keep
+    /// the recorded result, re-enqueue `submission.rebased(on: current)` with `groupID`.
+    case conflict(ResultSubmission, current: Match?, groupID: Group.ID?)
     /// 409 `lineup_changed`: the schedule changed; point the user to the web.
     case lineupChanged(ResultSubmission, current: Match?)
     /// 423: the result is locked (Spieltag completed or preliminary round closed).
     /// The details are uploaded anyway.
     case locked(ResultSubmission, reason: LockReason)
-    /// A permanent failure (404, 413, 422, 426, …). The upload was dropped.
+    /// A permanent failure (404, 413, 422, 426, group removed, …). The upload was dropped.
     case failed(PendingUpload, MatchMatesError)
 }
 
@@ -72,17 +75,24 @@ public actor UploadQueue {
         return dir.appending(path: "MatchMatesSDK/upload-queue.json")
     }
 
-    public func enqueue(_ result: ResultSubmission) {
-        append(PendingUpload(payload: .result(result)))
+    /// Queues a result for `group`, the group the match belongs to.
+    public func enqueue(_ result: ResultSubmission, for group: Group) {
+        enqueue(result, groupID: group.id)
     }
 
-    public func enqueue(_ details: DetailsSubmission) {
+    /// Queues a result for the group with this id (`nil`: the active group at upload time).
+    public func enqueue(_ result: ResultSubmission, groupID: Group.ID?) {
+        append(PendingUpload(payload: .result(result), groupID: groupID))
+    }
+
+    /// Queues a point protocol for `group`, the group the match belongs to.
+    public func enqueue(_ details: DetailsSubmission, for group: Group) {
         // One protocol per match: a newer one replaces a queued older one.
         items.removeAll {
             if case .details(let d) = $0.payload { return d.matchId == details.matchId }
             return false
         }
-        append(PendingUpload(payload: .details(details)))
+        append(PendingUpload(payload: .details(details), groupID: group.id))
     }
 
     public func remove(id: PendingUpload.ID) {
@@ -92,6 +102,17 @@ public actor UploadQueue {
 
     public func removeAll() {
         items.removeAll()
+        persist()
+    }
+
+    /// The queued uploads of one group.
+    public func items(in group: Group) -> [PendingUpload] {
+        items.filter { $0.groupID == group.id }
+    }
+
+    /// Drops the queued uploads of one group, e.g. before removing it.
+    public func removeAll(in group: Group) {
+        items.removeAll { $0.groupID == group.id }
         persist()
     }
 
@@ -108,12 +129,17 @@ public actor UploadQueue {
         while index < items.count {
             let item = items[index]
             do {
+                var group: Group?
+                if let id = item.groupID {
+                    guard let saved = client.savedGroup(id: id) else { throw MatchMatesError.unknownGroup }
+                    group = saved
+                }
                 switch item.payload {
                 case .result(let result):
-                    let receipt = try await client.upload(result)
+                    let receipt = try await client.upload(result, to: group)
                     outcomes.append(.resultUploaded(result, receipt))
                 case .details(let details):
-                    let receipt = try await client.upload(details)
+                    let receipt = try await client.upload(details, to: group)
                     outcomes.append(.detailsUploaded(details, receipt))
                 }
                 items.removeAll { $0.id == item.id }
@@ -171,7 +197,7 @@ public actor UploadQueue {
     private static func outcome(for item: PendingUpload, error: MatchMatesError) -> UploadOutcome {
         if case .result(let result) = item.payload {
             switch error {
-            case .conflict(let current, _): return .conflict(result, current: current)
+            case .conflict(let current, _): return .conflict(result, current: current, groupID: item.groupID)
             case .lineupChanged(let current, _): return .lineupChanged(result, current: current)
             case .locked(let reason, _): return .locked(result, reason: reason)
             default: break
