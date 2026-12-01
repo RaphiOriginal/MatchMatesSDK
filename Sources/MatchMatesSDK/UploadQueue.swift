@@ -105,6 +105,12 @@ public actor UploadQueue {
         persist()
     }
 
+    /// Drops every queued upload and deletes the queue file.
+    public func wipe() {
+        items.removeAll()
+        if let fileURL { try? FileManager.default.removeItem(at: fileURL) }
+    }
+
     /// The queued uploads of one group.
     public func items(in group: Group) -> [PendingUpload] {
         items.filter { $0.groupID == group.id }

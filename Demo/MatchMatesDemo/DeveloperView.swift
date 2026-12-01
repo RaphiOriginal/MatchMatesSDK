@@ -10,6 +10,7 @@ struct DeveloperView: View {
     @State private var minVersion = "1.0.0"
     @State private var log: [MockMatchMatesServer.LogEntry] = []
     @State private var protocolJSON: String?
+    @State private var confirmsWipe = false
 
     var body: some View {
         Form {
@@ -26,6 +27,12 @@ struct DeveloperView: View {
                 Button("Check compatibility") {
                     Task { model.compatibility = try? await model.client.checkCompatibility() }
                 }
+            }
+
+            Section {
+                Button("Wipe all data", systemImage: "trash", role: .destructive) { confirmsWipe = true }
+            } footer: {
+                Text("Deletes every group code in the Keychain, every \"who am I\" and all uploads not sent yet.")
             }
 
             if model.backend == .mock {
@@ -90,6 +97,11 @@ struct DeveloperView: View {
             }
         }
         .navigationTitle("Developer")
+        .confirmationDialog("Wipe all data?", isPresented: $confirmsWipe, titleVisibility: .visible) {
+            Button("Wipe", role: .destructive) { Task { await model.wipeAllData() } }
+        } message: {
+            Text("Saved groups and unsent uploads cannot be restored.")
+        }
         .onAppear {
             offline = model.mockServer.isOffline
             minVersion = model.mockServer.minAppVersion
