@@ -107,8 +107,18 @@ talks only to `matchmates.ch` over HTTPS and needs no user account.
 | App name, version and build | `User-Agent` and `source_version` | Compatibility check (`min_client`) |
 | IP address | Seen by `matchmates.ch` with every request | Inherent to HTTP; rate limiting |
 
-`client.remove(group)` and `client.wipeAllData(including:)` delete the data on the device. Data
-stored on `matchmates.ch` is deleted through MatchMates.
+MatchMates uses this data only for the statistics of the group and does not pass it on; an
+anonymised evaluation across all groups is allowed.
+
+### Deleting data
+
+- **On the device:** `client.remove(group)` deletes one group with its code and "who am I";
+  `client.wipeAllData(including:)` deletes everything the SDK stored. Offer at least one of them in
+  your app's settings.
+- **On matchmates.ch:** a player can have the point protocols (detail data) of their matches
+  deleted, for example after leaving the group, by sending an email to MatchMates at
+  [hallo@valuetalks.ch](mailto:hallo@valuetalks.ch). MatchMates then deletes it by hand. Results
+  and ELO ratings stay; only the detail data is deleted.
 
 ### Privacy manifest
 
@@ -143,8 +153,11 @@ Your app needs a privacy policy URL in App Store Connect. Cover at least:
   MatchMates' own privacy policy.
 - That the group code is stored only in the device's Keychain and sent only to `matchmates.ch`.
 - That "who am I" stays on the device.
-- How users delete data: remove a group or wipe all data in the app (on the device), and contact
-  MatchMates for data stored there.
+- That data is sent only after the user enters a group code, and that no workout, health or
+  location data is sent.
+- How users delete data: remove a group or wipe all data in the app (on the device), and request
+  deletion of the point protocols by email to hallo@valuetalks.ch (see *Deleting data*). Mention
+  that results and ELO ratings are kept.
 - That the SDK does no tracking or analytics.
 
 ### Info.plist, entitlements, export compliance
