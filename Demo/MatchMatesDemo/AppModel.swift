@@ -99,6 +99,14 @@ final class AppModel {
         await refreshQueue()
     }
 
+    /// Deletes every group code, "who am I" and queued upload of this backend.
+    func wipeAllData() async {
+        do { try await client.wipeAllData(including: queue) } catch { lastMessage = error.localizedDescription }
+        attention = []
+        syncGroups()
+        await refreshQueue()
+    }
+
     func pendingCount(in group: Group) -> Int {
         pendingUploads.filter { $0.groupID == group.id }.count
     }

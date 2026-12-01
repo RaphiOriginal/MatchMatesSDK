@@ -14,6 +14,8 @@ public protocol GroupStore: Sendable {
     func delete(groupID: Group.ID) throws
     func activeGroupID() throws -> Group.ID?
     func setActiveGroupID(_ id: Group.ID?) throws
+    /// Deletes everything the store holds, including entries it cannot read.
+    func deleteAll() throws
 }
 
 /// Stores every group as its own Keychain item (this device only, after first
@@ -67,6 +69,19 @@ public struct KeychainGroupStore: GroupStore {
         if let id { try write(Data(id.utf8), service: activeService, account: "active") }
         else { try remove(service: activeService, account: "active") }
     }
+
+    /// Deletes every item of `service` and of the active-group service in one go
+    /// (also unreadable ones), plus the single code saved by SDK versions before
+    /// multi-group support (`legacyService`).
+    public func deleteAll() throws {
+        for service in [service, activeService, Self.legacyService] {
+            let status = SecItemDelete(baseQuery(service: service) as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
+        }
+    }
+
+    /// Where SDK versions with a single group code kept it.
+    public static let legacyService = "ch.matchmates.sdk"
 
     // MARK: Keychain
 
@@ -136,6 +151,7 @@ public final class InMemoryGroupStore: GroupStore, @unchecked Sendable {
     public func delete(groupID: Group.ID) throws { lock.withLock { saved.removeAll { $0.id == groupID } } }
     public func activeGroupID() throws -> Group.ID? { lock.withLock { active } }
     public func setActiveGroupID(_ id: Group.ID?) throws { lock.withLock { active = id } }
+    public func deleteAll() throws { lock.withLock { saved = []; active = nil } }
 }
 
 extension Group: Identifiable {
@@ -168,5 +184,13 @@ public struct PlayerIdentityStore: Sendable {
 
     public func setKnownPlayerId(_ playerId: String?, forGroupID id: Group.ID) {
         if let playerId { defaults.set(playerId, forKey: keyPrefix + id) } else { defaults.removeObject(forKey: keyPrefix + id) }
+    }
+
+    /// Removes "who am I" for every group, including groups no longer saved.
+    public func removeAll() {
+        let defaults = defaults
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(keyPrefix) {
+            defaults.removeObject(forKey: key)
+        }
     }
 }

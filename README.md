@@ -71,6 +71,7 @@ client.activeGroup                                    // Group?
 try client.activate(bern)                             // switch
 let list = try await client.activeSpieltage(in: bern) // or pass a group explicitly
 client.remove(bern)                                   // also forgets "who am I"; the next group becomes active
+try await client.wipeAllData(including: queue)        // logout / reset: every Keychain item, "who am I" and queued upload
 ```
 
 A 404 `group_not_found` removes only the group whose code was rejected. Queued uploads keep the

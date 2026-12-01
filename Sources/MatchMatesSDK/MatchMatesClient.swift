@@ -109,6 +109,19 @@ public final class MatchMatesClient: Sendable {
         try? groupStore.setActiveGroupID(nil)
     }
 
+    /// Deletes everything the SDK stored on this device: all group codes and the
+    /// active group in the Keychain (also unreadable items and the code of
+    /// earlier SDK versions) and every "who am I". Pass the app's queue to also
+    /// drop uploads that were not sent yet and delete its file. Use for logout
+    /// or "reset app" flows.
+    public func wipeAllData(including queue: UploadQueue? = nil) async throws(MatchMatesError) {
+        await queue?.wipe()
+        identityStore.removeAll()
+        do { try groupStore.deleteAll() } catch {
+            throw .client(description: "Could not delete the saved groups: \(error)")
+        }
+    }
+
     // MARK: Meta
 
     /// `GET /meta`, without group code. Call at app start.

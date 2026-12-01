@@ -114,6 +114,39 @@ struct ClientTests {
         await #expect(throws: MatchMatesError.missingGroupCode) { try await client.activeSpieltage() }
     }
 
+    @Test func wipeAllData() async throws {
+        let server = MockMatchMatesServer()
+        server.latency = .zero
+        let suite = "tests-\(UUID())"
+        let client = MatchMatesClient(
+            configuration: MatchMatesConfiguration(appVersion: "1.4.0", appBuild: "42"),
+            groupStore: InMemoryGroupStore(),
+            identityStore: PlayerIdentityStore(suiteName: suite),
+            transport: server.transport
+        )
+        let first = try await client.connect(groupCode: demoCode)
+        let second = try await client.connect(groupCode: secondCode)
+        client.setMe(Player(id: "p", name: "Ari", knownPlayerId: "kp-ari"), in: first)
+        // A "who am I" left behind by a group that is no longer saved.
+        PlayerIdentityStore(suiteName: suite).setKnownPlayerId("kp-old", forGroupID: Group.id(forCode: "ABCD2345"))
+
+        let url = FileManager.default.temporaryDirectory.appending(path: "queue-\(UUID()).json")
+        let queue = UploadQueue(fileURL: url)
+        let match = try await client.spieltag(id: activeID, in: first).rounds[0].matches[0]
+        await queue.enqueue(ResultSubmission(match: match, sets: [SetScore(team1: 6, team2: 4)]), for: second)
+        #expect(FileManager.default.fileExists(atPath: url.path()))
+
+        try await client.wipeAllData(including: queue)
+
+        #expect(client.savedGroups.isEmpty)
+        #expect(client.activeGroup == nil)
+        #expect(await queue.items.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: url.path()))
+        let keys = try #require(UserDefaults(suiteName: suite)).dictionaryRepresentation().keys
+        #expect(!keys.contains { $0.hasPrefix("ch.matchmates.sdk.") })
+        await #expect(throws: MatchMatesError.missingGroupCode) { try await client.activeSpieltage() }
+    }
+
     @Test func whoAmIIsPerGroup() async throws {
         let client = makeClient(MockMatchMatesServer())
         let first = try await client.connect(groupCode: demoCode)
