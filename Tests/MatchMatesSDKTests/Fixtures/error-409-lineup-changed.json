@@ -1,0 +1,21 @@
+{
+  "error": "Die Besetzung dieser Partie hat sich geändert. Bitte das Resultat im Web eintragen.",
+  "code": "lineup_changed",
+  "current": {
+    "id": "1ae44db2-4c72-5de7-b11d-d7c580beb308",
+    "court": 2,
+    "team1": [
+      "85452bb2-6ffe-5908-9872-535ffdd33508",
+      "b8ad2e01-0162-562a-9c04-8c84f2869bb7"
+    ],
+    "team2": [
+      "c1de7e27-c082-5164-9917-222e04aab82d",
+      "dba05813-951c-55a3-b4be-f2e80f059a5a"
+    ],
+    "sets": [],
+    "base": "",
+    "is_completed": false,
+    "editable": true,
+    "has_details": false
+  }
+}

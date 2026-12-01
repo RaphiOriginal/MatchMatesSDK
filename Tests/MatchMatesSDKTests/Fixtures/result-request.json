@@ -1,0 +1,26 @@
+{
+  "upload_id": "6b404298-4f52-5299-9a97-67689c4e1e59",
+  "base": "",
+  "team1": [
+    "85452bb2-6ffe-5908-9872-535ffdd33508",
+    "b8ad2e01-0162-562a-9c04-8c84f2869bb7"
+  ],
+  "team2": [
+    "c1de7e27-c082-5164-9917-222e04aab82d",
+    "7648e514-b167-5c69-97f4-129bee688380"
+  ],
+  "sets": [
+    {
+      "team1_games": 6,
+      "team2_games": 4
+    },
+    {
+      "team1_games": 6,
+      "team2_games": 7
+    },
+    {
+      "team1_games": 10,
+      "team2_games": 8
+    }
+  ]
+}

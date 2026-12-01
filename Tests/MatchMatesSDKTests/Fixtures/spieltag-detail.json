@@ -1,0 +1,219 @@
+{
+  "spieltag": {
+    "id": "b68d1ba1-fea0-521c-80c3-72a6bd1cf1d1",
+    "date": "2026-11-19",
+    "start_time": "18:30",
+    "location": "Padel Arena Zürich",
+    "status": "active",
+    "sport": "padel",
+    "result_format": "sets_games",
+    "num_courts": 2,
+    "round_count": 3,
+    "is_tournament": false,
+    "counts_for_elo": true
+  },
+  "players": [
+    {
+      "id": "ea1640a5-8d70-5432-bab1-3807bce4b279",
+      "known_player_id": "740f1e9e-60fd-5e16-84e5-b62f49eebe9d",
+      "name": "Lena"
+    },
+    {
+      "id": "85452bb2-6ffe-5908-9872-535ffdd33508",
+      "known_player_id": "a32f809a-874a-58f9-9ed6-63d6202977dd",
+      "name": "Marco"
+    },
+    {
+      "id": "c1de7e27-c082-5164-9917-222e04aab82d",
+      "known_player_id": "97175c57-85be-5b85-807d-509a9ff55980",
+      "name": "Sara"
+    },
+    {
+      "id": "59685eaa-654c-56ad-b587-fc49dcbf112e",
+      "known_player_id": "71690bbc-ea69-5c0e-9ef9-1d5fda07864d",
+      "name": "Jonas"
+    },
+    {
+      "id": "35faf1b7-7d09-5fcf-8c63-8a9be6854bf6",
+      "known_player_id": "b3cd1977-90ee-56d7-9fe0-3e8dc0f0b332",
+      "name": "Nina"
+    },
+    {
+      "id": "7648e514-b167-5c69-97f4-129bee688380",
+      "known_player_id": "99e60057-8cca-556f-bafe-cba89d9d39f0",
+      "name": "Luca"
+    },
+    {
+      "id": "b8ad2e01-0162-562a-9c04-8c84f2869bb7",
+      "known_player_id": "5419191b-5c83-5cf0-8f77-88cd2f173507",
+      "name": "Mia"
+    },
+    {
+      "id": "76afa226-3578-57d7-838e-7e21ea54f9b4",
+      "known_player_id": "1dab67d0-9086-5fef-8e91-7b2cd23ac7af",
+      "name": "Elias"
+    },
+    {
+      "id": "dba05813-951c-55a3-b4be-f2e80f059a5a",
+      "known_player_id": "727fac4c-2c82-5fa4-937e-2f8d11e1fd15",
+      "name": "Noah"
+    }
+  ],
+  "rounds": [
+    {
+      "phase": 1,
+      "number": 1,
+      "scoring": "wins",
+      "sitting_out": [
+        "dba05813-951c-55a3-b4be-f2e80f059a5a"
+      ],
+      "matches": [
+        {
+          "id": "858f518d-26f0-531d-a1e6-3c8f04bfb311",
+          "court": 1,
+          "team1": [
+            "ea1640a5-8d70-5432-bab1-3807bce4b279",
+            "85452bb2-6ffe-5908-9872-535ffdd33508"
+          ],
+          "team2": [
+            "c1de7e27-c082-5164-9917-222e04aab82d",
+            "59685eaa-654c-56ad-b587-fc49dcbf112e"
+          ],
+          "sets": [
+            {
+              "team1_games": 6,
+              "team2_games": 4
+            },
+            {
+              "team1_games": 3,
+              "team2_games": 6
+            },
+            {
+              "team1_games": 7,
+              "team2_games": 5
+            }
+          ],
+          "base": "6:4|3:6|7:5",
+          "is_completed": true,
+          "editable": true,
+          "has_details": true
+        },
+        {
+          "id": "ee8bae7e-da23-589a-859e-6bb647f7e5fa",
+          "court": 2,
+          "team1": [
+            "35faf1b7-7d09-5fcf-8c63-8a9be6854bf6",
+            "7648e514-b167-5c69-97f4-129bee688380"
+          ],
+          "team2": [
+            "b8ad2e01-0162-562a-9c04-8c84f2869bb7",
+            "76afa226-3578-57d7-838e-7e21ea54f9b4"
+          ],
+          "sets": [
+            {
+              "team1_games": 6,
+              "team2_games": 2
+            }
+          ],
+          "base": "6:2",
+          "is_completed": true,
+          "editable": true,
+          "has_details": false
+        }
+      ]
+    },
+    {
+      "phase": 1,
+      "number": 2,
+      "scoring": "wins",
+      "sitting_out": [
+        "76afa226-3578-57d7-838e-7e21ea54f9b4"
+      ],
+      "matches": [
+        {
+          "id": "b179b6bf-1a5e-5675-bff1-fa157dc95609",
+          "court": 1,
+          "team1": [
+            "ea1640a5-8d70-5432-bab1-3807bce4b279",
+            "dba05813-951c-55a3-b4be-f2e80f059a5a"
+          ],
+          "team2": [
+            "35faf1b7-7d09-5fcf-8c63-8a9be6854bf6",
+            "59685eaa-654c-56ad-b587-fc49dcbf112e"
+          ],
+          "sets": [
+            {
+              "team1_games": 4,
+              "team2_games": 4
+            }
+          ],
+          "base": "4:4",
+          "is_completed": false,
+          "editable": true,
+          "has_details": false
+        },
+        {
+          "id": "1ae44db2-4c72-5de7-b11d-d7c580beb308",
+          "court": 2,
+          "team1": [
+            "85452bb2-6ffe-5908-9872-535ffdd33508",
+            "b8ad2e01-0162-562a-9c04-8c84f2869bb7"
+          ],
+          "team2": [
+            "c1de7e27-c082-5164-9917-222e04aab82d",
+            "7648e514-b167-5c69-97f4-129bee688380"
+          ],
+          "sets": [],
+          "base": "",
+          "is_completed": false,
+          "editable": true,
+          "has_details": false
+        }
+      ]
+    },
+    {
+      "phase": 1,
+      "number": 3,
+      "scoring": "wins",
+      "sitting_out": [
+        "ea1640a5-8d70-5432-bab1-3807bce4b279"
+      ],
+      "matches": [
+        {
+          "id": "7d6500ce-ec70-53df-a56b-87fadded1ee6",
+          "court": 1,
+          "team1": [
+            "85452bb2-6ffe-5908-9872-535ffdd33508",
+            "76afa226-3578-57d7-838e-7e21ea54f9b4"
+          ],
+          "team2": [
+            "dba05813-951c-55a3-b4be-f2e80f059a5a",
+            "b8ad2e01-0162-562a-9c04-8c84f2869bb7"
+          ],
+          "sets": [],
+          "base": "",
+          "is_completed": false,
+          "editable": true,
+          "has_details": false
+        },
+        {
+          "id": "53891b8a-7d46-5f28-87a3-69848d575d7e",
+          "court": 2,
+          "team1": [
+            "c1de7e27-c082-5164-9917-222e04aab82d",
+            "35faf1b7-7d09-5fcf-8c63-8a9be6854bf6"
+          ],
+          "team2": [
+            "59685eaa-654c-56ad-b587-fc49dcbf112e",
+            "7648e514-b167-5c69-97f4-129bee688380"
+          ],
+          "sets": [],
+          "base": "",
+          "is_completed": false,
+          "editable": true,
+          "has_details": false
+        }
+      ]
+    }
+  ]
+}

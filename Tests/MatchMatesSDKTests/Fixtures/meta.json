@@ -1,0 +1,13 @@
+{
+  "api_version": 1,
+  "min_client": {
+    "racketsports": "1.0.0"
+  },
+  "features": [
+    "result",
+    "details"
+  ],
+  "detail_format_versions": [
+    1
+  ]
+}

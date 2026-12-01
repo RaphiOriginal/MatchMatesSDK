@@ -46,7 +46,9 @@ let package = Package(
         ),
         .testTarget(
             name: "MatchMatesSDKTests",
-            dependencies: ["MatchMatesSDK", "MatchMatesMock"]
+            dependencies: ["MatchMatesSDK", "MatchMatesMock"],
+            // Shared contract fixtures; refresh with Scripts/fetch-fixtures.sh.
+            resources: [.copy("Fixtures")]
         ),
     ]
 )

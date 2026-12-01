@@ -1,0 +1,5 @@
+{
+  "error": "Bitte Racket Sports aktualisieren.",
+  "code": "client_outdated",
+  "min_version": "1.0.0"
+}

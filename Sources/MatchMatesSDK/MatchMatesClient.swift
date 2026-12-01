@@ -8,7 +8,7 @@ internal import MatchMatesAPI
 ///
 /// ```swift
 /// let client = MatchMatesClient(configuration: .fromMainBundle())
-/// let group = try await client.connect(groupCode: "AB12CD34")
+/// let group = try await client.connect(groupCode: "SMASH567")
 /// let spieltage = try await client.activeSpieltage()        // active group
 /// client.savedGroups                                          // every saved group
 /// try client.activate(otherGroup)                             // switch
