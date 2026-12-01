@@ -1,0 +1,523 @@
+openapi: 3.1.0
+info:
+  title: MatchMates API v1 für Racket Sports
+  version: 1.0.0-draft
+  description: |
+    **Status: Entwurf.** Verbindlich, sobald MatchMates und Racket Sports ihn in
+    Schritt 0 freigegeben haben. Diese Datei ist der Vertrag: Felder, Typen,
+    Endpunkte und Fehler. Regeln und Abläufe, die sich in OpenAPI nicht
+    ausdrücken lassen (Reihenfolge der Prüfungen, Konfliktdialog,
+    Warteschlange, Änderungsregeln), stehen in `api-v1.md`.
+
+    Die Beispiele liegen als Dateien in `fixtures/` und sind Teil des
+    Vertrags. Beide Seiten testen gegen genau diese Dateien.
+
+    Jede Anfrage schickt `User-Agent: RacketSports/<version> (<build>)`,
+    z. B. `RacketSports/1.4.0 (212)`. Antworten tragen `Cache-Control: no-store`.
+servers:
+  - url: https://matchmates.ch/api/v1
+
+security:
+  - groupCode: []
+
+paths:
+  /meta:
+    get:
+      summary: API-Version, Mindest-App-Version, Funktionen
+      description: Ohne Gruppencode. Beim App-Start aufrufen.
+      operationId: getMeta
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Meta" }
+              examples:
+                meta: { externalValue: fixtures/meta.json }
+
+  /group:
+    get:
+      summary: Gruppe zum Code, prüft den Code
+      description: |
+        Einmal nach der Eingabe eines neuen Codes aufrufen, nie in einer
+        Schleife: falsche Codes zählen gegen ein Limit von 20 pro 10 Minuten
+        und IP-Adresse.
+      operationId: getGroup
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Group" }
+              examples:
+                group: { externalValue: fixtures/group.json }
+        "404": { $ref: "#/components/responses/GroupNotFound" }
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /spieltage:
+    get:
+      summary: Laufende Spieltage der Gruppe
+      description: Neueste zuerst. Spieltage in Anmeldung oder abgeschlossene erscheinen nicht.
+      operationId: listSpieltage
+      parameters:
+        - name: status
+          in: query
+          required: true
+          description: In v1 ist `active` der einzige erlaubte Wert.
+          schema: { type: string, enum: [active] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpieltagList" }
+              examples:
+                two: { externalValue: fixtures/spieltage-list.json }
+                empty: { externalValue: fixtures/spieltage-list-empty.json }
+                futureFields:
+                  summary: Enthält Felder, die es in v1 noch nicht gibt. Test für den toleranten Decoder
+                  externalValue: fixtures/spieltage-list-future-fields.json
+        "404": { $ref: "#/components/responses/GroupNotFound" }
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /spieltage/{id}:
+    get:
+      summary: Spielplan eines Spieltags
+      operationId: getSpieltag
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SpieltagDetail" }
+              examples:
+                normal: { externalValue: fixtures/spieltag-detail.json }
+                tournament: { externalValue: fixtures/spieltag-detail-tournament.json }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /matches/{id}/result:
+    put:
+      summary: Resultat einer Partie setzen
+      description: Ersetzt alle Sätze. Reihenfolge der Prüfungen und Ablauf bei 409 in `api-v1.md`.
+      operationId: putResult
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResultRequest" }
+            examples:
+              result: { externalValue: fixtures/result-request.json }
+      responses:
+        "200":
+          description: Gespeichert oder schon früher gespeichert (`replayed`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResultResponse" }
+              examples:
+                stored: { externalValue: fixtures/result-response.json }
+                replayed: { externalValue: fixtures/result-response-replayed.json }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`conflict`: anderes Resultat inzwischen gespeichert. `lineup_changed`: Besetzung der Partie hat sich geändert"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                conflict: { externalValue: fixtures/error-409-conflict.json }
+                lineupChanged: { externalValue: fixtures/error-409-lineup-changed.json }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "423":
+          description: Resultat ist gesperrt (Spieltag abgeschlossen oder Vorrunde geschlossen)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                locked: { externalValue: fixtures/error-423-locked.json }
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /matches/{id}/details:
+    put:
+      summary: Punktprotokoll einer Partie
+      description: |
+        Beeinflusst weder Rangliste noch ELO. Wird auch bei gesperrten
+        Partien angenommen (nie 423). Ein neuer Upload für dieselbe Partie
+        ersetzt den alten.
+      operationId: putDetails
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DetailsRequest" }
+            examples:
+              format1: { externalValue: fixtures/details-request.json }
+      responses:
+        "200":
+          description: Gespeichert. `evaluated` sagt, ob das Format ausgewertet wird
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DetailsResponse" }
+              examples:
+                evaluated: { externalValue: fixtures/details-response.json }
+                unknownFormat: { externalValue: fixtures/details-response-unknown-format.json }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/InvalidRequest" }
+        "426": { $ref: "#/components/responses/ClientOutdated" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+components:
+  securitySchemes:
+    groupCode:
+      type: apiKey
+      in: header
+      name: X-Group-Code
+      description: |
+        Der 8-stellige Gruppencode aus `23456789ABCDEFGHJKMNPQRSTUVWXYZ`
+        (ohne 0, O, 1, I, L). Vor dem Senden normalisieren: alles ausser
+        Buchstaben und Ziffern entfernen, in Grossbuchstaben. Fehlt der Header
+        oder ist der Code falsch: 404 `group_not_found`.
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      description: UUID-String. Vom Client nie interpretieren.
+      schema: { $ref: "#/components/schemas/Uuid" }
+
+  responses:
+    GroupNotFound:
+      description: Code fehlt, ist falsch oder die Gruppe ist gelöscht. Gemerkten Code verwerfen
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            groupNotFound: { externalValue: fixtures/error-404-group.json }
+    NotFound:
+      description: "`group_not_found` wie oben, oder `not_found`: Spieltag bzw. Partie gibt es nicht (mehr) in dieser Gruppe"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            notFound: { externalValue: fixtures/error-404-match.json }
+            groupNotFound: { externalValue: fixtures/error-404-group.json }
+    PayloadTooLarge:
+      description: Body über 256 KB. Nicht wiederholen
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            tooLarge: { externalValue: fixtures/error-413-too-large.json }
+    InvalidRequest:
+      description: Eingabe ungültig. Nicht wiederholen
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            invalid: { externalValue: fixtures/error-422-validation.json }
+    ClientOutdated:
+      description: App zu alt. Update-Hinweis zeigen, nicht wiederholen
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            outdated: { externalValue: fixtures/error-426-outdated.json }
+    RateLimited:
+      description: Zu viele Anfragen. Frühestens nach dem `Retry-After`-Header erneut versuchen
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            rateLimited: { externalValue: fixtures/error-429-rate-limited.json }
+
+  schemas:
+    # Enums in Antworten sind bewusst als string ohne `enum` modelliert:
+    # MatchMates darf neue Werte einführen, der Client bildet Unbekanntes auf
+    # einen `unknown`-Fall ab (Tolerant Reader, siehe api-v1.md).
+
+    Uuid:
+      type: string
+      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string, description: Meldung auf Deutsch, für Menschen. Nie danach entscheiden }
+        code:
+          type: string
+          description: |
+            Maschinenlesbar. Bekannt: `group_not_found`, `not_found`,
+            `conflict`, `lineup_changed`, `payload_too_large`,
+            `invalid_request`, `locked`, `client_outdated`, `rate_limited`,
+            `method_not_allowed`.
+            Unbekannte Werte wie den generischen Fehler zum HTTP-Status behandeln.
+        field: { type: string, description: "Nur bei `invalid_request`, optional: das ungültige Feld" }
+        current:
+          description: "Nur bei 409: die Partie, wie sie jetzt gespeichert ist"
+          $ref: "#/components/schemas/Match"
+        reason:
+          type: string
+          description: "Nur bei `locked`. Bekannt: `spieltag_completed`, `prelim_closed`"
+        min_version: { type: string, description: "Nur bei `client_outdated`" }
+        retry_after: { type: integer, minimum: 1, description: "Nur bei `rate_limited`, Sekunden" }
+
+    Meta:
+      type: object
+      required: [api_version, min_client, features, detail_format_versions]
+      properties:
+        api_version: { type: integer, const: 1 }
+        min_client:
+          type: object
+          required: [racketsports]
+          properties:
+            racketsports:
+              type: string
+              description: Ist die eigene Version kleiner, Update-Hinweis zeigen und nicht schreiben
+        features:
+          type: array
+          items: { type: string }
+          description: "Was der Server kann. Bekannt: `result`, `details`. Fehlt eine Funktion, blendet die App sie aus"
+        detail_format_versions:
+          type: array
+          items: { type: integer }
+          description: Protokollformate, die der Server auswertet. Andere werden gespeichert, nicht ausgewertet
+
+    Sport:
+      type: string
+      description: |
+        Bekannt: `padel`. Mehrere Sportarten pro Gruppe sind in MatchMates
+        geplant. Die App bietet nur an, was sie zählen kann.
+
+    ResultFormat:
+      type: string
+      description: |
+        Aufbau von `sets[]`. Bekannt: `sets_games` (Sätze mit Games). Bei
+        einem unbekannten Format bietet die App keine Erfassung an.
+
+    Group:
+      type: object
+      required: [code, name, sport, result_format]
+      properties:
+        code: { type: string, description: Normalisierter Code }
+        name: { type: string }
+        sport: { $ref: "#/components/schemas/Sport" }
+        result_format: { $ref: "#/components/schemas/ResultFormat" }
+
+    Spieltag:
+      type: object
+      required: [id, date, start_time, location, status, sport, result_format, num_courts, round_count, is_tournament, counts_for_elo]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        date: { type: string, format: date, description: "`YYYY-MM-DD`, Lokalzeit des Spielorts (Europe/Zurich)" }
+        start_time: { type: [string, "null"], pattern: "^[0-2][0-9]:[0-5][0-9]$", description: "`HH:MM`" }
+        location: { type: [string, "null"], description: Spielort als Freitext }
+        status: { type: string, description: "In v1 immer `active`. Unbekannte Werte tolerieren" }
+        sport: { $ref: "#/components/schemas/Sport" }
+        result_format: { $ref: "#/components/schemas/ResultFormat" }
+        num_courts: { type: integer, minimum: 1 }
+        round_count: { type: integer, minimum: 0, description: Anzahl Runden über alle Phasen }
+        is_tournament: { type: boolean, description: Turnier mit Vor- und Finalrunde }
+        counts_for_elo: { type: boolean, description: Nur zur Anzeige }
+
+    SpieltagList:
+      type: object
+      required: [spieltage]
+      properties:
+        spieltage:
+          type: array
+          items: { $ref: "#/components/schemas/Spieltag" }
+
+    Player:
+      type: object
+      required: [id, known_player_id, name]
+      properties:
+        id:
+          $ref: "#/components/schemas/Uuid"
+          description: Spieler in diesem Spieltag. Darauf verweisen Teams, `sitting_out` und das Protokoll
+        known_player_id:
+          type: [string, "null"]
+          description: |
+            Dieselbe Person über alle Spieltage der Gruppe. Die ID für «Wer bin
+            ich», lokal pro Gruppe gespeichert. `null` ist möglich
+        name: { type: string }
+
+    Team:
+      type: array
+      items: { $ref: "#/components/schemas/Uuid" }
+      minItems: 2
+      maxItems: 2
+
+    Set:
+      type: object
+      required: [team1_games, team2_games]
+      properties:
+        team1_games: { type: integer, minimum: 0, maximum: 15 }
+        team2_games: { type: integer, minimum: 0, maximum: 15 }
+
+    Match:
+      type: object
+      required: [id, court, team1, team2, sets, base, is_completed, editable, has_details]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        court: { type: integer, minimum: 1 }
+        team1: { $ref: "#/components/schemas/Team" }
+        team2: { $ref: "#/components/schemas/Team" }
+        sets:
+          type: array
+          items: { $ref: "#/components/schemas/Set" }
+          description: In Satzreihenfolge, ohne 0:0-Sätze
+        base:
+          type: string
+          description: |
+            Satzstand-Schlüssel, z. B. `6:4|3:6`, leer = noch kein Resultat.
+            Unverändert beim Schreiben mitschicken
+        is_completed: { type: boolean, description: Vom Server aus Sätzen und Wertung berechnet. Nie selbst berechnen }
+        editable: { type: boolean, description: "`false` = Resultat gesperrt. Keine Erfassung anbieten" }
+        has_details: { type: boolean, description: Für diese Partie liegt schon ein Protokoll vor. Die App warnt vor dem Start }
+
+    Round:
+      type: object
+      required: [phase, number, scoring, sitting_out, matches]
+      properties:
+        phase: { type: integer, minimum: 1, description: "`1` = Vorrunde bzw. normaler Spieltag, `2` = Finalrunde" }
+        number: { type: integer, minimum: 1, description: Aufsteigend, die Finalrunde zählt weiter }
+        scoring:
+          type: string
+          description: |
+            Wertung der Runde. Bekannt: `wins` (Unentschieden lässt die Partie
+            offen), `points` (Unentschieden ist ein Endresultat). Unbekannte
+            Werte tolerieren
+        sitting_out:
+          type: array
+          items: { $ref: "#/components/schemas/Uuid" }
+        matches:
+          type: array
+          items: { $ref: "#/components/schemas/Match" }
+          description: Nur vollständig besetzte Partien
+
+    SpieltagDetail:
+      type: object
+      required: [spieltag, players, rounds]
+      properties:
+        spieltag: { $ref: "#/components/schemas/Spieltag" }
+        players:
+          type: array
+          items: { $ref: "#/components/schemas/Player" }
+        rounds:
+          type: array
+          items: { $ref: "#/components/schemas/Round" }
+
+    ResultRequest:
+      type: object
+      required: [upload_id, base, team1, team2, sets]
+      properties:
+        upload_id:
+          $ref: "#/components/schemas/Uuid"
+          description: UUID v4, einmal pro Upload erzeugt, bei jeder Wiederholung gleich
+        base: { type: string, description: "`base` der Partie, wie die App sie geladen hat" }
+        team1:
+          $ref: "#/components/schemas/Team"
+          description: "`team1` der Partie, wie die App sie geladen hat. Weicht es ab: 409 `lineup_changed`"
+        team2:
+          $ref: "#/components/schemas/Team"
+          description: wie `team1`
+        sets:
+          type: array
+          items: { $ref: "#/components/schemas/Set" }
+          minItems: 1
+          maxItems: 3
+          description: Nur fertig gespielte Games. 0:0-Sätze werden verworfen
+
+    ResultResponse:
+      type: object
+      required: [match, replayed]
+      properties:
+        match: { $ref: "#/components/schemas/Match" }
+        replayed: { type: boolean, description: "`true` = diese `upload_id` war schon verarbeitet. Ein Erfolg" }
+
+    DetailsRequest:
+      type: object
+      required: [upload_id, format_version, protocol]
+      properties:
+        upload_id: { $ref: "#/components/schemas/Uuid" }
+        format_version: { type: integer, minimum: 1, description: Aktuell `1` }
+        source_version: { type: string, maxLength: 32, description: "App-Version und Build, z. B. `1.4.0 (212)`" }
+        protocol:
+          type: object
+          description: Aufbau je nach `format_version`. Format 1 siehe `ProtocolV1`
+
+    ProtocolV1:
+      type: object
+      description: |
+        Inhalt von `protocol` bei `format_version: 1`. Weitere Felder sind
+        erlaubt und werden gespeichert. Neue Pflichtfelder oder eine
+        geänderte Bedeutung brauchen Format 2.
+      required: [scoring, players, points]
+      properties:
+        started_at: { type: string, format: date-time, description: ISO 8601 mit Zeitzone }
+        scoring:
+          type: object
+          description: Zählweise, wie sie die Spieler in der App eingestellt haben. MatchMates gibt nichts vor
+          required: [deuce, tiebreak_at]
+          properties:
+            deuce:
+              type: string
+              description: "Regel bei 40:40. Bekannt: `advantage`, `golden_point`, `star_point`"
+            tiebreak_at: { type: [integer, "null"], minimum: 1, description: "Tie-Break bei diesem Gamestand, z. B. `6` für 6:6. `null` = keiner" }
+            best_of: { type: integer, minimum: 1, description: Anzahl Sätze, z. B. `1` oder `3` }
+            final_set: { type: string, description: "Entscheidungssatz. Bekannt: `full`, `super_tiebreak`" }
+        players:
+          type: object
+          description: Positionen → Spieler-IDs aus `team1` bzw. `team2` der Partie. Andere IDs ergeben 422
+          required: [t1p1, t1p2, t2p1, t2p2]
+          properties:
+            t1p1: { $ref: "#/components/schemas/Uuid" }
+            t1p2: { $ref: "#/components/schemas/Uuid" }
+            t2p1: { $ref: "#/components/schemas/Uuid" }
+            t2p2: { $ref: "#/components/schemas/Uuid" }
+        points:
+          type: array
+          maxItems: 2000
+          items: { $ref: "#/components/schemas/PointV1" }
+          description: In Spielreihenfolge. Darf mit einem angefangenen Game enden
+
+    PointV1:
+      type: object
+      required: [t, won_by, set, serving_team, server, break_point, tiebreak, ends_game]
+      properties:
+        t: { type: number, minimum: 0, description: Sekunden seit Partiebeginn, nicht fallend }
+        won_by: { type: integer, enum: [1, 2], description: Team, das den Punkt gewonnen hat }
+        set: { type: integer, minimum: 1, description: Satznummer, ab 1 }
+        serving_team: { type: integer, enum: [1, 2] }
+        server:
+          type: string
+          enum: [t1p1, t1p2, t2p1, t2p2]
+          description: Position des Aufschlägers, passt zu `serving_team`
+        break_point: { type: boolean, description: Das rückschlagende Team konnte mit diesem Punkt das Game gewinnen }
+        tiebreak: { type: boolean, description: Punkt fiel im Tie-Break oder Super-Tie-Break }
+        ends_game: { type: boolean, description: Mit diesem Punkt endete ein Game bzw. der Tie-Break }
+
+    DetailsResponse:
+      type: object
+      required: [stored, evaluated, replayed]
+      properties:
+        stored: { type: boolean, const: true }
+        evaluated: { type: boolean, description: "`false` = gespeichert, aber dieses Format wertet der Server noch nicht aus. Ein Erfolg" }
+        replayed: { type: boolean }
