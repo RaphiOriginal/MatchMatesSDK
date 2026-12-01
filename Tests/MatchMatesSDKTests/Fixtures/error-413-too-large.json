@@ -1,0 +1,4 @@
+{
+  "error": "Das Protokoll ist zu gross (max. 256 KB).",
+  "code": "payload_too_large"
+}

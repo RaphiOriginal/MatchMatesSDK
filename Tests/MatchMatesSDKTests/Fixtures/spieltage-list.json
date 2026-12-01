@@ -1,0 +1,30 @@
+{
+  "spieltage": [
+    {
+      "id": "96058ffd-8f5c-5382-b2ab-44e8ef43599b",
+      "date": "2026-11-21",
+      "start_time": "10:00",
+      "location": null,
+      "status": "active",
+      "sport": "padel",
+      "result_format": "sets_games",
+      "num_courts": 2,
+      "round_count": 3,
+      "is_tournament": true,
+      "counts_for_elo": false
+    },
+    {
+      "id": "b68d1ba1-fea0-521c-80c3-72a6bd1cf1d1",
+      "date": "2026-11-19",
+      "start_time": "18:30",
+      "location": "Padel Arena Zürich",
+      "status": "active",
+      "sport": "padel",
+      "result_format": "sets_games",
+      "num_courts": 2,
+      "round_count": 3,
+      "is_tournament": false,
+      "counts_for_elo": true
+    }
+  ]
+}

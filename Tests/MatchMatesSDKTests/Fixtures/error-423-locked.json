@@ -1,0 +1,5 @@
+{
+  "error": "Dieser Spieltag ist abgeschlossen und kann nicht mehr geändert werden.",
+  "code": "locked",
+  "reason": "spieltag_completed"
+}

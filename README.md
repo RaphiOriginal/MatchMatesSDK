@@ -13,9 +13,13 @@ upload the result and the point-by-point protocol.
 
 The low-level client (`MatchMatesAPI`, internal) is generated from the official contract
 [`Sources/MatchMatesAPI/openapi.yaml`](Sources/MatchMatesAPI/openapi.yaml) (downloaded from
-<https://matchmates.ch/docs/api/v1/openapi.yaml>, status: draft) with
+<https://matchmates.ch/docs/api/v1/openapi.yaml>; the contract is still marked draft until its
+review is done) with
 [swift-openapi-generator](https://github.com/apple/swift-openapi-generator). Generated code is
 committed, so apps using the SDK need no build plugin.
+
+API v1 is live at `https://matchmates.ch/api/v1` since 20.11.2026; `MatchMatesConfiguration`
+uses it by default.
 
 ## Installation
 
@@ -35,7 +39,7 @@ let client = MatchMatesClient(configuration: .fromMainBundle()) // User-Agent: R
 let compatibility = try await client.checkCompatibility()     // GET /meta, min_client.racketsports
 if case .updateRequired = compatibility { /* show update hint, do not write */ }
 
-let group = try await client.connect(groupCode: "ab12-cd34")   // normalised, validated, saved in the Keychain, made active
+let group = try await client.connect(groupCode: "match-234")   // normalised, validated, saved in the Keychain, made active
 let spieltage = try await client.activeSpieltage()             // running Spieltage, newest first
 let detail = try await client.spieltag(id: spieltage[0].id)    // players, rounds → matches (player ids resolved)
 let match = detail.rounds[0].matches[0]                        // check match.editable before offering recording
@@ -193,10 +197,23 @@ Scripts/generate.sh
 swift test
 ```
 
+Besides the mock server, the tests run against the shared contract fixtures in
+`Tests/MatchMatesSDKTests/Fixtures`: the responses must decode, the requests the SDK builds must
+equal `result-request.json` and `details-request.json`, and every error fixture must map to the
+right `MatchMatesError`. MatchMates tests against the same files, so a field change turns a test
+red on both sides. After the contract changes, refresh them (every `externalValue` in
+`openapi.yaml`, from `https://matchmates.ch/docs/api/v1/fixtures/`):
+
+```bash
+Scripts/fetch-fixtures.sh
+```
+
 ## Demo app
 
 Open `Demo/MatchMatesDemo.xcodeproj` and run on an iOS 18 simulator. It starts against the mock
-server (demo codes `MATCH234` and `SMASH567`, two groups to switch between); switch to `matchmates.ch` in the Developer tab once v1 is live.
+server (demo codes `MATCH234` and `SMASH567`, two groups to switch between). To use the live API,
+pick `matchmates.ch` under *Developer › Backend › Server* and connect with the code of the
+MatchMates test group.
 The Developer tab triggers another stored result (409 `conflict`), lineup changes, completed
 Spieltage and closed preliminary rounds (423), minimum version (426), rate limits (429),
 offline mode, and shows the request log and stored protocols.

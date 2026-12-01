@@ -1,0 +1,5 @@
+{
+  "error": "Zu viele Anfragen. Bitte später erneut versuchen.",
+  "code": "rate_limited",
+  "retry_after": 120
+}
