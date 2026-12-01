@@ -89,6 +89,85 @@ group they were recorded in; uploads of a removed group fail with `.unknownGroup
 - Only finished games are sent as result (4:3 at 30:15 → 4:3).
 - Group codes are kept only in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`). "Who am I" and the upload queue refer to groups by `Group.id`, a SHA256 hash of the code.
 
+## Privacy and App Store
+
+The SDK has no analytics, no advertising identifiers, no tracking and no third-party services. It
+talks only to `matchmates.ch` over HTTPS and needs no user account.
+
+### Data the SDK handles
+
+| Data | Where | Why |
+| --- | --- | --- |
+| Group codes, group name and sport, active group | Keychain, this device only (`AfterFirstUnlockThisDeviceOnly`) | Access to the group |
+| "Who am I" (`known_player_id`) per group | UserDefaults, keyed by a hash of the code | Highlight the user's matches; never sent |
+| Unsent results and point protocols, incl. player names | `Application Support/MatchMatesSDK/upload-queue.json` (file protection until first unlock) | Retry uploads after offline play |
+| Group code | `X-Group-Code` header to `matchmates.ch` only | Authorisation |
+| Match results (sets) and the MatchMates player ids of the four players | Sent to and stored by `matchmates.ch` | Record the result for the group |
+| Point protocol (start time, time and winner of every point, server) | Sent to and stored by `matchmates.ch` | Statistics for the group |
+| App name, version and build | `User-Agent` and `source_version` | Compatibility check (`min_client`) |
+| IP address | Seen by `matchmates.ch` with every request | Inherent to HTTP; rate limiting |
+
+`client.remove(group)` and `client.wipeAllData(including:)` delete the data on the device. Data
+stored on `matchmates.ch` is deleted through MatchMates.
+
+### Privacy manifest
+
+The SDK ships `PrivacyInfo.xcprivacy`; Xcode merges it into your app's privacy report
+(Product › Archive › Generate Privacy Report). It declares:
+
+- `NSPrivacyTracking`: false, no tracking domains.
+- Required reason API `NSPrivacyAccessedAPICategoryUserDefaults` with reason `CA92.1` (data only
+  readable by the app itself). If you pass the suite name of an App Group to
+  `PlayerIdentityStore(suiteName:)`, add reason `1C8F.1` to your app's own manifest.
+- Collected data: *Other User Content* (results, point protocols) and *User ID* (MatchMates player
+  ids), both linked to the user, not used for tracking, purpose *App Functionality*.
+
+The dependencies (`swift-openapi-runtime`, `swift-openapi-urlsession`, `swift-http-types`) use no
+required reason APIs.
+
+### App Store Connect: App Privacy
+
+Declare at least what the SDK sends, plus whatever your app collects itself:
+
+- **User Content › Other User Content**: collected, linked to the user, not used for tracking,
+  purpose *App Functionality*.
+- **Identifiers › User ID**: collected, linked to the user, not used for tracking, purpose
+  *App Functionality*.
+
+### Privacy policy
+
+Your app needs a privacy policy URL in App Store Connect. Cover at least:
+
+- Which data is sent to MatchMates (results, point protocols, player ids, app version, IP address),
+  for what purpose (recording matches for the group), and who operates `matchmates.ch`. Link to
+  MatchMates' own privacy policy.
+- That the group code is stored only in the device's Keychain and sent only to `matchmates.ch`.
+- That "who am I" stays on the device.
+- How users delete data: remove a group or wipe all data in the app (on the device), and contact
+  MatchMates for data stored there.
+- That the SDK does no tracking or analytics.
+
+### Info.plist, entitlements, export compliance
+
+- **iOS / watchOS:** no usage descriptions, no ATS exceptions and no entitlements are needed.
+- **macOS (sandboxed):** `com.apple.security.network.client` (Outgoing Connections).
+- **Keychain sharing:** only if you pass an `accessGroup` to `KeychainGroupStore` (for example to
+  share groups with a widget or watch extension), add that group to `keychain-access-groups`.
+- **Export compliance:** the SDK uses only HTTPS through `URLSession` and SHA256 hashing, which
+  are exempt. Unless your app adds its own encryption, set `ITSAppUsesNonExemptEncryption` to
+  `NO`.
+
+### App Review
+
+- The app does nothing without a group code, so give App Review one in *App Review Information ›
+  Notes* (Guideline 2.1). Use a dedicated test group on `matchmates.ch` with a running Spieltag:
+  anyone with the code can see the group, and results the reviewer enters are stored there.
+- Explain that the group code is not a login: there are no accounts, so the account deletion
+  requirement (Guideline 5.1.1(v)) does not apply. Removing a group and wiping all data are still
+  available in the app.
+- Make sure the version you submit is at least `min_client.racketsports` from `GET /meta`,
+  otherwise the reviewer only sees the update hint.
+
 ## Regenerating the client
 
 ```bash
