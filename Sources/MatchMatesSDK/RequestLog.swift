@@ -24,6 +24,12 @@ public struct MatchMatesRequestLog: Sendable, Hashable, CustomStringConvertible 
     public var uploadId: String?
     /// Size of the request body in bytes, if any.
     public var requestBytes: Int?
+    /// Upload answers: `true` when the server had already stored this `upload_id`.
+    public var replayed: Bool?
+    /// Details answers: `false` when the protocol was stored but its format is not evaluated yet.
+    public var evaluated: Bool?
+    /// 429 answers: seconds to wait, from `Retry-After` or the body's `retry_after`.
+    public var retryAfterSeconds: Int?
 
     public var isFailure: Bool {
         switch outcome {
@@ -37,6 +43,9 @@ public struct MatchMatesRequestLog: Sendable, Hashable, CustomStringConvertible 
         var details = ["\(durationMilliseconds) ms"]
         if let uploadId { details.append("upload_id \(uploadId)") }
         if let requestBytes { details.append("\(requestBytes) B") }
+        if replayed == true { details.append("replayed") }
+        if evaluated == false { details.append("not evaluated") }
+        if let retryAfterSeconds { details.append("retry after \(retryAfterSeconds) s") }
         let result = switch outcome {
         case .response(let status, let code?): "\(status) \(code)"
         case .response(let status, nil): "\(status)"
@@ -85,9 +94,21 @@ struct LoggingMiddleware: ClientMiddleware {
         do {
             var (response, responseBody) = try await next(request, body, baseURL)
             var errorCode: String?
-            if !(200..<300).contains(response.status.code), let original = responseBody {
+            let isSuccess = (200..<300).contains(response.status.code)
+            // Only upload answers and errors are read: they are small and hold the flags we log.
+            if !isSuccess || request.method == .put, let original = responseBody {
                 let data = try await Data(collecting: original, upTo: 2 * 1_024 * 1_024)
-                errorCode = Self.errorCode(in: data)
+                let object = Self.object(in: data)
+                if isSuccess {
+                    entry.replayed = object?["replayed"] as? Bool
+                    entry.evaluated = object?["evaluated"] as? Bool
+                } else {
+                    errorCode = object?["code"] as? String
+                }
+                if response.status.code == 429 {
+                    entry.retryAfterSeconds = response.headerFields[.retryAfter]
+                        .flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? object?["retry_after"] as? Int
+                }
                 responseBody = HTTPBody(data)
             }
             entry.outcome = .response(status: response.status.code, errorCode: errorCode)
@@ -128,9 +149,8 @@ struct LoggingMiddleware: ClientMiddleware {
         return object[key] as? String
     }
 
-    static func errorCode(in data: Data) -> String? {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return object["code"] as? String
+    static func object(in data: Data) -> [String: Any]? {
+        try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 
     /// A short, non-personal reason: the error case or the `URLError` code, never a message with URLs.

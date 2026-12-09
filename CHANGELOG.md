@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Request log**: one line per request in the unified log (`ch.matchmates.sdk` / `network`) with method, path, status, error `code`, duration and `upload_id`; never the group code or bodies. `MatchMatesConfiguration.logsRequests` turns it off, `requestLogHandler` hands every `MatchMatesRequestLog` to the app.
+- **Request log**: one line per request in the unified log (`ch.matchmates.sdk` / `network`) with method, path, status, error `code`, duration, `upload_id`, and from upload answers `replayed`, `evaluated: false` and `Retry-After`; never the group code or bodies. `MatchMatesConfiguration.logsRequests` turns it off, `requestLogHandler` hands every `MatchMatesRequestLog` to the app.
 
 ## 0.1.0 – 2026-12-01
 

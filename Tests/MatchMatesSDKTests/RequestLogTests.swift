@@ -84,4 +84,35 @@ struct RequestLogTests {
         await #expect(throws: MatchMatesError.untrustedHost("evil.example")) { try await evil.group(group) }
         #expect(log.entries.last?.outcome == .failed(reason: "untrusted host"))
     }
+
+    @Test func uploadAnswersAndRateLimitsAreLogged() async throws {
+        let server = MockMatchMatesServer()
+        let log = LogCollector()
+        let client = makeClient(server, log: log)
+        _ = try await client.connect(groupCode: MockMatchMatesServer.demoGroupCode)
+        let match = try await client.spieltag(id: MockMatchMatesServer.activeSpieltagID).rounds[0].matches[0]
+
+        let result = ResultSubmission(match: match, sets: [SetScore(team1: 6, team2: 4)])
+        _ = try await client.upload(result)
+        _ = try await client.upload(result)
+        let puts = log.entries.filter { $0.method == "PUT" }
+        #expect(puts.map(\.replayed) == [false, true])
+        #expect(puts[1].description.contains("replayed"))
+        #expect(!puts[0].description.contains("replayed"))
+
+        server.rateLimitNext()
+        await #expect(throws: MatchMatesError.rateLimited(retryAfter: 5)) { try await client.group() }
+        let limited = try #require(log.entries.last)
+        #expect(limited.outcome == .response(status: 429, errorCode: "rate_limited"))
+        #expect(limited.retryAfterSeconds == 5)
+        #expect(limited.description.hasSuffix("retry after 5 s)"))
+    }
+
+    @Test func unevaluatedDetailsAreMarked() {
+        let entry = MatchMatesRequestLog(
+            method: "PUT", path: "/matches/m1/details", outcome: .response(status: 200, errorCode: nil),
+            durationMilliseconds: 12, uploadId: "u1", requestBytes: 900, replayed: false, evaluated: false
+        )
+        #expect(entry.description == "PUT /matches/m1/details → 200 (12 ms, upload_id u1, 900 B, not evaluated)")
+    }
 }

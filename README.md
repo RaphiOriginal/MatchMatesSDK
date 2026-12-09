@@ -92,6 +92,9 @@ Every request writes one line to the unified log, subsystem `ch.matchmates.sdk`,
 ```
 GET /spieltage?status=active → 200 (84 ms)
 PUT /matches/<id>/result → 409 conflict (182 ms, upload_id <uuid>, 364 B)
+PUT /matches/<id>/result → 200 (95 ms, upload_id <uuid>, 364 B, replayed)
+PUT /matches/<id>/details → 200 (140 ms, upload_id <uuid>, 18034 B, not evaluated)
+GET /group → 429 rate_limited (40 ms, retry after 5 s)
 PUT /matches/<id>/details → failed: URLError -1009 (3 ms, upload_id <uuid>, 18034 B)
 ```
 
@@ -99,7 +102,8 @@ Reads are logged at `info`, uploads at `notice` (kept on disk) and failures at `
 holds only the method, the path with Spieltag and match ids, the status, the error `code`, the
 duration, the `upload_id` and the body size: never the group code, a body or a player name.
 Show them in Console.app (filter `subsystem:ch.matchmates.sdk`) or with
-`log show --info --predicate 'subsystem == "ch.matchmates.sdk"'` on a sysdiagnose.
+`log show --info --predicate 'subsystem == "ch.matchmates.sdk"'` on a sysdiagnose. For uploads it also says whether the server answered `replayed` or `not evaluated`, and for a
+429 how long to wait (`retry after`).
 
 ```swift
 var configuration = MatchMatesConfiguration.fromMainBundle()
