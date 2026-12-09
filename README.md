@@ -24,7 +24,7 @@ uses it by default.
 ## Installation
 
 ```swift
-.package(url: "https://github.com/RaphiOriginal/MatchMatesSDK.git", from: "0.2.0")
+.package(url: "https://github.com/RaphiOriginal/MatchMatesSDK.git", from: "0.2.1")
 // target:
 .product(name: "MatchMatesSDK", package: "MatchMatesSDK"),
 ```

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 – 2026-12-09
 
 - **Point protocol without a tie-break**: `scoring.tiebreak_at` is now sent as `null` when `Scoring.tiebreakAt` is `nil` (such as one open set ended by hand). Before, the key was left out, and the server refused the protocol with 422, because the field is required.
 
