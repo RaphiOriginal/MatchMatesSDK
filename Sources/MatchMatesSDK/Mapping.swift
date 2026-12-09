@@ -115,7 +115,7 @@ extension DetailProtocol {
 extension DetailsSubmission {
     func schema(sourceVersion: String) throws -> Schemas.DetailsRequest {
         // `protocol` is a free-form object in the contract; format 1 is built from `ProtocolV1`.
-        let data = try DetailProtocol.wireEncoder.encode(detailProtocol.schema)
+        let data = try Self.withRequiredNulls(DetailProtocol.wireEncoder.encode(detailProtocol.schema))
         let container = try JSONDecoder().decode(OpenAPIObjectContainer.self, from: data)
         return .init(
             uploadId: uploadId.uuidString.lowercased(),
@@ -123,6 +123,18 @@ extension DetailsSubmission {
             sourceVersion: String(sourceVersion.prefix(32)),
             _protocol: container
         )
+    }
+
+    /// `scoring.tiebreak_at` is required but may be `null` (no tie-break). The generated types leave a `nil`
+    /// out of the JSON, which the server refuses with 422, so it is written as `null` here.
+    static func withRequiredNulls(_ data: Data) throws -> Data {
+        guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var scoring = object["scoring"] as? [String: Any],
+              scoring["tiebreak_at"] == nil
+        else { return data }
+        scoring["tiebreak_at"] = NSNull()
+        object["scoring"] = scoring
+        return try JSONSerialization.data(withJSONObject: object)
     }
 }
 

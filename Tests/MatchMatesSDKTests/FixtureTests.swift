@@ -178,6 +178,27 @@ struct FixtureUploadTests {
         let receipt = try await client(FixtureTransport("details-response-unknown-format")).upload(details)
         #expect(!receipt.evaluated)
     }
+
+    /// One open set without a tie-break: `tiebreak_at` is required, so it goes out as `null`, not left out.
+    @Test func detailsWithoutTiebreakSendTiebreakAtAsNull() async throws {
+        let transport = try FixtureTransport("details-response")
+        let details = DetailsSubmission(
+            matchId: fixtureMatch.id,
+            detailProtocol: DetailProtocol(
+                scoring: Scoring(deuce: .goldenPoint, tiebreakAt: nil, bestOf: nil),
+                players: ProtocolPlayers(match: fixtureMatch),
+                points: []
+            )
+        )
+        try await client(transport).upload(details)
+
+        let sentData = try #require(transport.sent)
+        let sent = try #require(try JSONSerialization.jsonObject(with: sentData) as? [String: Any])
+        let scoring = try #require((sent["protocol"] as? [String: Any])?["scoring"] as? [String: Any])
+        #expect(scoring["tiebreak_at"] is NSNull)
+        #expect(scoring["best_of"] == nil)
+        #expect(scoring["deuce"] as? String == "golden_point")
+    }
 }
 
 @Suite("Contract fixtures: errors")
