@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Point protocol without a tie-break**: `scoring.tiebreak_at` is now sent as `null` when `Scoring.tiebreakAt` is `nil` (such as one open set ended by hand). Before, the key was left out, and the server refused the protocol with 422, because the field is required.
+
 ## 0.2.0 – 2026-12-09
 
 - **Request log**: one line per request in the unified log (`ch.matchmates.sdk` / `network`) with method, path, status, error `code`, duration, `upload_id`, and from upload answers `replayed`, `evaluated: false` and `Retry-After`; never the group code or bodies. `MatchMatesConfiguration.logsRequests` turns it off, `requestLogHandler` hands every `MatchMatesRequestLog` to the app.
