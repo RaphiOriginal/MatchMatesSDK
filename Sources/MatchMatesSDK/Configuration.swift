@@ -13,19 +13,29 @@ public struct MatchMatesConfiguration: Sendable {
     public var appBuild: String
     /// Hosts allowed to receive the group code. Defaults to matchmates.ch and its subdomains.
     public var trustedHosts: Set<String>
+    /// Writes one line per request to the unified log (subsystem `ch.matchmates.sdk`, category
+    /// `network`): method, path, status, error `code`, duration and `upload_id`. Never the group
+    /// code or any body.
+    public var logsRequests: Bool
+    /// Called with every request, for example to keep the last uploads in the app's own diagnostics.
+    public var requestLogHandler: (@Sendable (MatchMatesRequestLog) -> Void)?
 
     public init(
         serverURL: URL = MatchMatesConfiguration.productionURL,
         appName: String = "RacketSports",
         appVersion: String,
         appBuild: String,
-        trustedHosts: Set<String> = ["matchmates.ch"]
+        trustedHosts: Set<String> = ["matchmates.ch"],
+        logsRequests: Bool = true,
+        requestLogHandler: (@Sendable (MatchMatesRequestLog) -> Void)? = nil
     ) {
         self.serverURL = serverURL
         self.appName = appName
         self.appVersion = appVersion
         self.appBuild = appBuild
         self.trustedHosts = trustedHosts
+        self.logsRequests = logsRequests
+        self.requestLogHandler = requestLogHandler
     }
 
     /// Reads version and build from the main bundle's Info.plist.

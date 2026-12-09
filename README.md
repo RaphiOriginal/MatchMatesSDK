@@ -84,6 +84,31 @@ try await client.wipeAllData(including: queue)        // logout / reset: every K
 A 404 `group_not_found` removes only the group whose code was rejected. Queued uploads keep the
 group they were recorded in; uploads of a removed group fail with `.unknownGroup`.
 
+### Request log
+
+Every request writes one line to the unified log, subsystem `ch.matchmates.sdk`, category
+`network`:
+
+```
+GET /spieltage?status=active → 200 (84 ms)
+PUT /matches/<id>/result → 409 conflict (182 ms, upload_id <uuid>, 364 B)
+PUT /matches/<id>/details → failed: URLError -1009 (3 ms, upload_id <uuid>, 18034 B)
+```
+
+Reads are logged at `info`, uploads at `notice` (kept on disk) and failures at `error`. A line
+holds only the method, the path with Spieltag and match ids, the status, the error `code`, the
+duration, the `upload_id` and the body size: never the group code, a body or a player name.
+Show them in Console.app (filter `subsystem:ch.matchmates.sdk`) or with
+`log show --info --predicate 'subsystem == "ch.matchmates.sdk"'` on a sysdiagnose.
+
+```swift
+var configuration = MatchMatesConfiguration.fromMainBundle()
+configuration.logsRequests = false                       // turn the system log off
+configuration.requestLogHandler = { entry in             // or keep entries yourself
+    if entry.isFailure { diagnostics.append(entry.description) }
+}
+```
+
 ## Contract rules implemented
 
 - Base URL `https://matchmates.ch/api/v1`. Group code only in `X-Group-Code`, never in the path; refused for hosts other than `matchmates.ch`.
@@ -113,6 +138,7 @@ talks only to `matchmates.ch` over HTTPS and needs no user account.
 | Point protocol (start time, time and winner of every point, server) | Sent to and stored by `matchmates.ch` | Statistics for the group |
 | App name, version and build | `User-Agent` and `source_version` | Compatibility check (`min_client`) |
 | IP address | Seen by `matchmates.ch` with every request | Inherent to HTTP; rate limiting |
+| Request log: method, path with ids, status, duration, `upload_id` | Unified log on the device | Diagnosing uploads; never sent |
 
 MatchMates uses this data only for the statistics of the group and does not pass it on; an
 anonymised evaluation across all groups is allowed.

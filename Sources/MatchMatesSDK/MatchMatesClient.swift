@@ -277,7 +277,11 @@ public final class MatchMatesClient: Sendable {
         Client(
             serverURL: configuration.serverURL,
             transport: transport,
-            middlewares: [HeadersMiddleware(configuration: configuration, groupCode: code)]
+            // Logging runs first, so it sees the request before the group code is added.
+            middlewares: [
+                LoggingMiddleware(configuration: configuration),
+                HeadersMiddleware(configuration: configuration, groupCode: code),
+            ]
         )
     }
 
